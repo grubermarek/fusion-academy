@@ -31390,6 +31390,19 @@ async function runDailyJobs(){
   // Kroky lievika stránok držíme 90 dní
   try { const hranica=new Date(Date.now()-90*864e5).toISOString();
     for(const e of await q.find(db.funnel_events,{at:{$lt:hranica}})) await q.remove(db.funnel_events,{_id:e._id}); } catch(e){}
+
+  // Oznamy v zvončeku rastú bez stropu (vyše 24-tisíc, z toho 10-tisíc neprečítaných
+  // spred vyše dvoch mesiacov). NeDB drží celú kolekciu v pamäti, takže to spomaľuje
+  // štart — a klientke je oznam spred pol roka nanič. Prečítané držíme 120 dní,
+  // neprečítané rok, upozornenia pre admina nechávame kratšie.
+  try {
+    const stare = new Date(Date.now()-120*864e5).toISOString();
+    const prastare = new Date(Date.now()-365*864e5).toISOString();
+    let zmazane = 0;
+    for(const n of await q.find(db.notifications,{created_at:{$lt:prastare}})){ await q.remove(db.notifications,{_id:n._id}); zmazane++; }
+    for(const n of await q.find(db.notifications,{read:true, created_at:{$lt:stare}})){ await q.remove(db.notifications,{_id:n._id}); zmazane++; }
+    if(zmazane) console.log('🧹 Staré oznamy zmazané: '+zmazane);
+  } catch(e){ console.error('čistenie oznamov:', e.message); }
 }
 
 // Detect operational/financial anomalies → post admin_alert notifications (deduped per day)

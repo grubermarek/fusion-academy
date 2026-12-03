@@ -314,7 +314,7 @@ module.exports = ({ app, db, q, auth, adminAuth, nowISO, today, fakty, servisTok
         + (nove.length > 3 ? ' · a ďalšie (' + (nove.length - 3) + ')' : '');
       for (const a of await q.find(db.users, { is_admin: true })) await q.insert(db.notifications, {
         user_id: a._id, type: 'kviz_kontrola',
-        title: '❓ Kvíz: ' + nove.length + (nove.length === 1 ? ' otázka o škole nesedí' : ' otázky o škole nesedia') + ' s appkou',
+        title: '❓ Kvíz: ' + nove.length + (nove.length === 1 ? ' otázka o škole nesedí' : nove.length < 5 ? ' otázky o škole nesedia' : ' otázok o škole nesedí') + ' s appkou',
         body: text + '. Kým ich neopravíme, do kvízu sa nedostanú.',
         read: false, created_at: nowISO(),
       }).catch(() => {});

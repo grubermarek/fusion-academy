@@ -276,7 +276,7 @@ const citajDb = f => { try { return fs.readFileSync(path.join(DATA, f), 'utf8').
     ok('otázka o počte hier sedí s rozvrhom (šesť)', fa06.a[0] === 'Šesť' && fa06.v.includes('Poznáš rytmus?')
       && fa06.v.includes('Nájdi votrelca'), JSON.stringify(fa06));
     const upoz = citajDb('notifications.db').filter(n => n.user_id === 'qaKvAdmin0000001' && n.type === 'kviz_kontrola');
-    ok('admin dostal upozornenie na nesediace otázky (raz)', upoz.length === 1 && /5 otázky o škole nesedia/.test(upoz[0].title), JSON.stringify(upoz.map(n => n.title)));
+    ok('admin dostal upozornenie na nesediace otázky (raz)', upoz.length === 1 && /5 otázok o škole nesedí/.test(upoz[0].title), JSON.stringify(upoz.map(n => n.title)));
     await j('/api/admin/kviz/kontrola', { method: 'POST' }, adm);
     ok('opakovaná kontrola upozornenie nezdvojí', citajDb('notifications.db').filter(n => n.type === 'kviz_kontrola' && n.user_id === 'qaKvAdmin0000001').length === 1);
     const prehlad = await j('/api/admin/puzzle', {}, adm);

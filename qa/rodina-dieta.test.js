@@ -225,7 +225,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const auto0 = rd('bookings.db').find(b => b._id === 'qaRodAuto0'), teta0 = rd('bookings.db').find(b => b._id === 'qaRodTeta0');
     ok('včerajšia automatická detská hodina bez potvrdenia = odchodená', ns.status === 200 && auto0.status === 'attended' && auto0.attendance_source === 'auto_kids', JSON.stringify(auto0 && [auto0.status, auto0.attendance_source]));
     ok('… a dieťaťu pribudla návšteva (2)', rd('users.db').find(u => u._id === DIETA).visit_count === 2, String(rd('users.db').find(u => u._id === DIETA).visit_count));
-    ok('bežná rezervácia dospelej bez potvrdenia ostáva no-show', teta0.attendance_status === 'no_show', JSON.stringify(teta0 && teta0.attendance_status));
+    // Hodina, na ktorej nie je označená ani jedna prítomná, sa už neoznačuje za neúčasť —
+    // to by potrestalo tých, čo prišli, za to, že tréner zabudol potvrdiť. Namiesto toho
+    // chodí pripomienka potvrdiť dochádzku.
+    const pripomienka = rd('notifications.db').some(n => n.type === 'attendance' && /Potvrď dochádzku/.test(n.title || ''));
+    ok('nepotvrdená hodina nikoho neoznačí za neprítomnú', teta0.attendance_status !== 'no_show', JSON.stringify(teta0 && teta0.attendance_status));
+    ok('… a namiesto toho chodí pripomienka potvrdiť dochádzku', pripomienka);
     const idem = await j('/api/family/children/' + DIETA, { method: 'PUT', body: { auto_classes: ['qaKids2Pi', 'qaKids1Pi'] } }, mj);
     ok('opakované uloženie nevytvorí duplicitné rezervácie', idem.d && idem.d.auto_bookings === 0 && rd('bookings.db').filter(b => b.user_id === DIETA && b.booking_date === ZAJTRA && b.status !== 'cancelled').length === 2);
 
