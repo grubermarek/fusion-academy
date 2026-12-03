@@ -598,6 +598,8 @@ function denADatum(iso, srok){ try{
   return DNI_SK[d.getDay()]+' '+d.getDate()+'. '+(d.getMonth()+1)+'.'+(srok===false?'':' '+d.getFullYear());
 }catch(e){ return String(iso||''); } }
 function nowISO()       { return new Date().toISOString(); }
+// Suma po slovensky: 29,94 € — nie 29.94 €. Všade, kam vidí klientka.
+function eurSk(n)       { return (+n||0).toFixed(2).replace('.',',')+' €'; }
 function currentMonth() { return new Date().toISOString().slice(0,7); }
 function dateAgo30()    { const d=new Date(); d.setDate(d.getDate()-30); return d.toISOString().slice(0,10); }
 function oid()          { return Math.random().toString(36).slice(2,9).toUpperCase(); }
@@ -3081,7 +3083,7 @@ async function seedData() {
           console.log('👤 HANKOVÁ: refundovaných '+amt.toFixed(2)+' € (prevod)'+(creditNote?(', dobropis '+creditNote):', bez dobropisu'));
           // klientke ide oznam na hlavný mail (ten jej zostáva)
           await q.insert(db.notifications,{user_id:hlavny._id, type:'refund',
-            title:'Refundácia '+amt.toFixed(2)+' €',
+            title:'Refundácia '+eurSk(amt),
             body:'Vrátime ti '+amt.toFixed(2)+' € za duplicitné Bronze členstvo — peniaze pošleme prevodom. Silver ti zostáva. 💛',
             read:false, created_at:nowISO()}).catch(()=>{});
         } else console.log('👤 HANKOVÁ: Bronze platba na refund sa nenašla alebo už refundovaná');
@@ -8412,6 +8414,15 @@ app.get('/api/classes', async(req,res)=>{
     const allCls = await q.find(db.classes, vsetky ? {} : {active:true});
     const classes = viewer?.is_admin ? allCls
       : allCls.filter(c=>classRunsOn(c, displayNextDateForDay(c.day_of_week)));
+    // Čo zaplatí TÁTO klientka. Bez toho karta aj potvrdenie rezervácie ukazovali
+    // cenník (10 €) aj členke, ktorá neplatí nič — a tá si myslela, že má platiť.
+    const lvNast = ((await q.one(db.settings,{key:'mesta_len_vstup'}).catch(()=>null)) || {}).value || {};
+    const jeKlientka = !!viewer && !viewer.is_admin && viewer.user_type !== 'trainer';
+    const mem = jeKlientka ? await checkMembership(viewer._id).catch(()=>null) : null;
+    const onlineOnly = !!(mem && /online/.test(String((mem.plan_id||'')+' '+(mem.plan_name||'')).toLowerCase()));
+    const maClenstvo = !!(mem && mem.status==='active' && !onlineOnly);
+    const maSkusku = jeKlientka ? (!viewer.free_class_used && !(await skuskaZapnuta().catch(()=>false))) : false;
+
     const result=[];
     for(const c of classes){
       const bdate = displayNextDateForDay(c.day_of_week);
@@ -8441,7 +8452,19 @@ app.get('/api/classes', async(req,res)=>{
       const pub = (viewer?.is_admin || viewer?.user_type==='trainer') ? c : (({stream_key, ...rest})=>rest)(c);
       let min_ucast = minUcastInfo(c);
       if(min_ucast) min_ucast.prihlasenych = await q.count(db.bookings,{class_id:c._id, booking_date:bdate, status:{$in:['confirmed','attended']}});
-      result.push({...pub, booking_count, next_date:bdate, booked:booking_count, booked_all:bookedAll,
+      let moja_cena = null;
+      if(jeKlientka){
+        // Rovnaké poradie, akým krytie vyberá samotná rezervácia.
+        const lenV = await lenVstupPravidlo(c, lvNast);
+        const jeTech = c.category==='Technika';
+        if(!jeTech && maClenstvo && clenstvoKryjeVMeste(lenV, viewer._id, bdate)) moja_cena={suma:0, text:'V cene členstva'};
+        else if(maSkusku) moja_cena={suma:0, text:'Prvá hodina zadarmo'};
+        else if((viewer.free_credits||0)>0) moja_cena={suma:0, text:'Hodina zdarma z konta'};
+        else if((viewer.single_entries||0)>0) moja_cena={suma:0, text:'Vstup z permanentky'};
+        else if(jeTech) moja_cena={suma:technikaCenaZPlanu(String((mem?.plan_id||'')+' '+(mem?.plan_name||'')), maClenstvo), text:null};
+        else moja_cena={suma: lenV ? lenV.cena : (+c.price>0 ? +c.price : 10), text:null};
+      }
+      result.push({...pub, moja_cena, booking_count, next_date:bdate, booked:booking_count, booked_all:bookedAll,
         instructor:si.label||si.instructor, instructor_id:si.instructor_id||c.instructor_id||null,
         instructor2:si.instructor2||null, instructor2_id:si.instructor2_id||null,
         attendees, attendee_count: attendees?attendees.length:booking_count,
@@ -9114,7 +9137,7 @@ async function approveMaturedCommissions(){
   }
   for(const [pid,sum] of Object.entries(podla)){
     await q.insert(db.notifications,{user_id:pid, type:'commission',
-      title:'💠 Provízie pripísané do kreditu: +'+sum.toFixed(2)+' €',
+      title:'💠 Provízie pripísané do kreditu: +'+eurSk(sum),
       body:'Prešla '+COMMISSION_HOLD_DAYS+'-dňová lehota. Kredit môžeš použiť v appke, alebo si ho od 100 € nechať vyplatiť na účet.',
       read:false, created_at:nowISO()}).catch(()=>{});
   }
@@ -13184,9 +13207,20 @@ app.post('/api/service/mesto-len-vstup', async(req,res)=>{
     v[mesto]={ ...p, aktivne, ...(+req.body.cena>0?{cena:+req.body.cena}:{}), zmenene_at:nowISO() };
     if(s) await q.update(db.settings,{key:'mesta_len_vstup'},{$set:{value:v, at:nowISO()}});
     else await q.insert(db.settings,{key:'mesta_len_vstup', value:v, at:nowISO()});
-    await auditLog(req,'mesto_len_vstup',mesto,{aktivne:p.aktivne!==false, cena:p.cena||10},{aktivne, cena:v[mesto].cena||10},String(req.body.reason||''));
-    console.log('🏙️ '+mesto+': '+(aktivne?'len vstup '+(v[mesto].cena||10)+' €':'bežný režim — členstvo a permanentka platia'));
-    res.json({ok:true, apply:true, mesto, aktivne, cena:v[mesto].cena||10});
+    // Poznámka na hodine musí sedieť s režimom. Keď sa mesto vrátilo do bežného režimu,
+    // ale na karte ostalo „tu platí jednorazový vstup", klientka si členstvo nekúpi —
+    // číta totiž, že jej tam aj tak nebude platiť.
+    const POZN='📍 '+vMeste(mesto)+' teraz platí jednorazový vstup '+(v[mesto].cena||10)+' € — zaplatíš na mieste alebo vstupom z appky.';
+    const hodiny=(await q.find(db.classes,{})).filter(c=>mzMesto(c.location)===mesto);
+    let popisky=0;
+    for(const c of hodiny){
+      const bez=String(c.description||'').replace(/📍[^📍]*?jednorazový vstup[^📍]*?appky\.\s*/g,'').trim();
+      const novy=aktivne ? (POZN+(bez?' '+bez:'')) : bez;
+      if(novy!==String(c.description||'')){ await q.update(db.classes,{_id:c._id},{$set:{description:novy}}); popisky++; }
+    }
+    await auditLog(req,'mesto_len_vstup',mesto,{aktivne:p.aktivne!==false, cena:p.cena||10},{aktivne, cena:v[mesto].cena||10, popisky},String(req.body.reason||''));
+    console.log('🏙️ '+mesto+': '+(aktivne?'len vstup '+(v[mesto].cena||10)+' €':'bežný režim — členstvo a permanentka platia')+(popisky?' · popisky hodín upravené: '+popisky:''));
+    res.json({ok:true, apply:true, mesto, aktivne, cena:v[mesto].cena||10, popisky_hodin:popisky});
   }catch(e){ res.status(500).json({error:e.message}); }
 });
 
@@ -15804,12 +15838,13 @@ function mzMesto(loc){
 // Nastavenie: settings mesta_len_vstup = { Brezno:{ aktivne, cena, od, dobiehaju:{ user_id: koniec členstva } } }.
 const V_MESTE = { 'Brezno':'V Brezne', 'Zvolen':'Vo Zvolene', 'Detva':'V Detve', 'Banská Bystrica':'V Banskej Bystrici', 'Korytárky':'V Korytárkach' };
 const vMeste = m => V_MESTE[m] || ('V meste '+m);
-async function lenVstupPravidlo(cls){
+async function lenVstupPravidlo(cls, nast){
   if(!cls) return null;
   const m = mzMesto(cls.location); if(!m) return null;
   if(cls.category==='Online' || /súkrom/i.test(String(cls.category||'')+' '+String(cls.name||''))) return null;
-  const s = await q.one(db.settings,{key:'mesta_len_vstup'});
-  const p = s && s.value && s.value[m];
+  // Kto prechádza veľa hodín naraz, načíta si nastavenie raz a pošle ho sem.
+  const v = nast !== undefined ? nast : ((await q.one(db.settings,{key:'mesta_len_vstup'})) || {}).value;
+  const p = v && v[m];
   if(!p || p.aktivne===false) return null;
   return { mesto:m, cena: +p.cena>0 ? +p.cena : 10, od:p.od||null, dobiehaju:p.dobiehaju||{} };
 }
@@ -16438,9 +16473,9 @@ app.get('/api/admin/crm/client/:id/timeline', adminAuth, async(req,res)=>{
     }
     // platby + tržbové transakcie
     for(const p of (await q.find(db.payments,{user_id:u._id})).filter(p=>['completed','active'].includes(p.status)))
-      push(p.captured_at||p.activated_at||p.created_at,'platba','💶','', 'Platba '+(+p.amount||0).toFixed(2)+' €',(p.plan_name||p.note||'')+(p.provider?(' · '+p.provider):''));
+      push(p.captured_at||p.activated_at||p.created_at,'platba','💶','', 'Platba '+eurSk(p.amount),(p.plan_name||p.note||'')+(p.provider?(' · '+p.provider):''));
     for(const t of (await q.find(db.transactions,{user_id:u._id})).filter(t=>(+t.amount||0)>0&&['single_entry','membership','event_ticket','private_lesson','subscription','subscription_renewal'].includes(t.type)))
-      push(t.created_at||t.date,'platba','💶','', (t.type==='event_ticket'?'Vstupenka':'Nákup')+' '+(+t.amount).toFixed(2)+' €',(t.note||t.type)+(t.payment_method?(' · '+t.payment_method):''));
+      push(t.created_at||t.date,'platba','💶','', (t.type==='event_ticket'?'Vstupenka':'Nákup')+' '+eurSk(t.amount),(t.note||t.type)+(t.payment_method?(' · '+t.payment_method):''));
     // členstvá
     for(const m of (await q.find(db.memberships,{user_id:u._id})).filter(m=>!m._type))
       push(m.started_at||m.created_at,'clenstvo','💎','', 'Členstvo: '+(m.plan_name||m.plan_id||''),(m.price?((+m.price).toFixed(2)+' € · '):'')+(m.expires_at?('do '+String(m.expires_at).slice(0,10)):''));
@@ -19158,7 +19193,7 @@ app.get('/api/shop/overview', auth, async(req,res)=>{
     if(!m && entries<=0 && visits30===0 && !pending.length)
       rec.push({key:'start', title:'Začni členstvom alebo permanentkou', text:'Vyber si, čo ti sedí — mesačné členstvo Bronze za 49,90 € alebo 10 vstupov za 80 €.'});
     if((u.referral_credit||0)>=10)
-      rec.push({key:'credit', title:'Máš '+(+u.referral_credit).toFixed(2)+' € Fusion kreditu 🎉', text:'Môžeš ho použiť ako zľavu pri nákupe členstva alebo permanentky.'});
+      rec.push({key:'credit', title:'Máš '+eurSk(u.referral_credit)+' Fusion kreditu 🎉', text:'Môžeš ho použiť ako zľavu pri nákupe členstva alebo permanentky.'});
     res.json({ok:true,
       membership: m?{plan_id:m.plan_id, plan_name:m.plan_name, expires_at:m.expires_at, days_left:daysLeft,
         price:plan?.price||m.price, auto_renew:!!u.stripe_subscription_id, status:m.status}:null,
@@ -21183,8 +21218,8 @@ async function sendAmbassadorWeeklyDigest(force){
       ['Body tento mesiac', vol.total+' b (vlastné '+vol.own+', línia '+vol.team+')'],
       ['Hodnosť', (R.name||'Začínaš')+(R.next?' · do ďalšieho stupňa '+R.next.missing+' b':'')],
       ['Sadzba', Math.round(rate*100)+' %'+(rateNext!==rate?' (ak mesiac skončí ako teraz: '+Math.round(rateNext*100)+' % od ďalšieho)':'')],
-      ['Provízie tento mesiac', provM.toFixed(2)+' €'],
-      ['Kredit', (+(u.referral_credit||0)).toFixed(2)+' €'+(pend?' + čaká '+pend.toFixed(2)+' €':'')],
+      ['Provízie tento mesiac', eurSk(provM)],
+      ['Kredit', eurSk(u.referral_credit)+(pend?' + čaká '+eurSk(pend):'')],
       ['Rebríček mesiaca', pos?pos+'. z '+poradie.length:'zatiaľ bez bodov'],
       ['Klientky', nove+' nové za týždeň · '+konci+' končí členstvo do 7 dní · '+gone+' dlho neboli'],
     ];
@@ -21192,7 +21227,7 @@ async function sendAmbassadorWeeklyDigest(force){
       : konci ? 'Pripomeň končiace členstvá — obnova je najľahší bod.'
       : vol.total===0 ? 'Pošli svoj odkaz jednej žene tento týždeň.' : 'Ide ti to. Drž tempo do konca mesiaca.';
     await q.insert(db.notifications,{user_id:u._id, type:'ambassador',
-      title:'📬 Týždenný súhrn: '+vol.total+' b, '+provM.toFixed(2)+' €',
+      title:'📬 Týždenný súhrn: '+vol.total+' b, '+eurSk(provM),
       body:riadky.slice(1).map(r=>r[0]+': '+r[1]).join(' · ')+'. '+tip,
       link:'/ambasador', read:false, created_at:nowISO()}).catch(()=>{});
     if(u.email && /@/.test(u.email) && !/@internal\.local|@import\.local/i.test(u.email)){

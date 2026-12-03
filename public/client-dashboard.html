@@ -2769,7 +2769,7 @@ function showMonthlyWinnerCelebration(win){
       ${(win.prizes||[]).map(p=>`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #262220">
         <span style="font-size:1.3rem">${p.icon}</span>
         <span style="flex:1;color:#eee;font-weight:600;font-size:.9rem">${escHtml(p.label)}</span>
-        <span style="color:var(--gold,#C9A84C);font-weight:800;font-size:.86rem">${p.value} €</span>
+        <span style="color:var(--gold,#C9A84C);font-weight:800;font-size:.86rem">${p.value ? p.value+' €' : ''}</span>
       </div>`).join('')}
       <div style="display:flex;justify-content:space-between;align-items:center;padding-top:12px;margin-top:4px">
         <span style="color:#eee;font-weight:800">Spolu</span>
