@@ -72,8 +72,10 @@ function render(){
       if(rok) html+='<div class="mesiac">'+esc(MESIACE[(+m||1)-1]+' '+rok)+'</div>';
     }
     const zmena=+r.zmena||0;
-    const jednotka=r.typ==='clenstvo' ? (Math.abs(zmena)===1?' deň':(Math.abs(zmena)<5?' dni':' dní')) : '';
-    const zmenaHtml = zmena ? '<div class="zmena '+(zmena>0?'plus':'minus')+'">'+(zmena>0?'+':'−')+Math.abs(zmena)+jednotka+'</div>' : '';
+    const jednotka=r.typ==='clenstvo' ? (Math.abs(zmena)===1?' deň':(Math.abs(zmena)<5?' dni':' dní')) : (r.typ==='kredit'?' €':'');
+    // Kredit je v eurách — bez jednotky to na riadku vyzeralo ako body („+29.94").
+    const cislo = r.typ==='kredit' ? Math.abs(zmena).toFixed(2).replace('.',',') : Math.abs(zmena);
+    const zmenaHtml = zmena ? '<div class="zmena '+(zmena>0?'plus':'minus')+'">'+(zmena>0?'+':'−')+cislo+jednotka+'</div>' : '';
     const zostatokHtml = (r.zostatok!==null && r.zostatok!==undefined && (r.typ==='vstupy'||r.typ==='hodiny_zdarma'))
       ? '<div class="zostatok">zostatok '+r.zostatok+'</div>' : '';
     const sumaHtml = r.suma ? '<div class="zmena">'+(+r.suma).toFixed(2).replace('.',',')+' €</div>' : '';

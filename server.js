@@ -14342,7 +14342,9 @@ async function historiaKonta(userId, limit=250){
     riadky.push({ den:String(c.created_at||'').slice(0,10), kedy:c.created_at, typ:'kredit', zmena:+c.delta||0,
       zostatok:c.balance, text:c.reason||'Fusion kredit' });
   riadky.sort((a,b)=>String(b.kedy||b.den||'').localeCompare(String(a.kedy||a.den||'')) || String(b.den||'').localeCompare(String(a.den||'')));
-  const m = await q.one(db.memberships,{user_id:userId, status:'active'});
+  // V kolekcii členstiev sedia aj záznamy _type (analýza tela, fit premena) — keby takýto
+  // vyšiel prvý, história by tvrdila, že klientka členstvo nemá.
+  const m = (await q.find(db.memberships,{user_id:userId, status:'active'})).filter(x=>!x._type)[0];
   return { klientka:u.name, user_id:userId,
     vstupy:+u.single_entries||0, hodiny_zdarma:+u.free_credits||0, kredit:+(u.referral_credit||0),
     clenstvo: m && !m._type ? { plan:m.plan_name||m.plan_id, do:String(m.expires_at||'').slice(0,10), trial:!!m.trial } : null,
@@ -14368,7 +14370,9 @@ async function zosuladHistoriu(){
         const skutocne = +u[pole] || 0, zHistorie = sucty[u._id+'|'+typ] || 0;
         if(skutocne===zHistorie) continue;
         if(!zapisy.some(h=>h.user_id===u._id) && !skutocne) continue;   // účet bez pohybu neriešime
-        await zapisHistoriu(u._id, typ, skutocne-zHistorie, skutocne, 'Dorovnanie podľa stavu na konte', {});
+        // Klientka tomuto riadku musí rozumieť bez vysvetľovania — „dorovnanie" nič nehovorí.
+        await zapisHistoriu(u._id, typ, skutocne-zHistorie, skutocne,
+          (skutocne>zHistorie ? 'Doplnené zo staršieho zápisu — na konte si to už mala' : 'Oprava zostatku podľa konta'), {});
         opravene++;
       }
     }
@@ -31443,6 +31447,26 @@ async function runAdminAlerts(){
   const d3=new Date(Date.now()+3*86400000).toISOString();
   const ending=await q.count(db.memberships,{status:'active',expires_at:{$lte:d3,$gte:todayStr+'T00:00:00'}});
   if(ending>=3) await raise('ending_'+todayStr,'info',`⏳ Končiace členstvá`,`${ending} členstiev vyprší do 3 dní — vhodný čas na pripomienku.`);
+
+  // e) Hodiny, ktoré nikto nepotvrdil. Trénerke chodí pripomienka najviac dvakrát a potom
+  // stíchne — bez tohto o takej hodine nikto nevie a klientkam chýba návšteva v histórii.
+  try{
+    const od = new Date(Date.now()-21*864e5).toISOString().slice(0,10);
+    const vcera = new Date(Date.now()-864e5).toISOString().slice(0,10);
+    const cakaju = {};
+    for(const b of await q.find(db.bookings,{booking_date:{$gte:od, $lte:vcera}})){
+      if(!['confirmed','attended'].includes(b.status)) continue;
+      if(b.attendance_status && !['pending','unknown'].includes(b.attendance_status)) continue;
+      const k = b.class_id+'|'+b.booking_date;
+      (cakaju[k] ??= {kde:(b.class_location||'')+' '+(b.class_name||''), den:b.booking_date, ludi:0}).ludi++;
+    }
+    const zoznam = Object.values(cakaju).sort((a,b)=>String(a.den).localeCompare(String(b.den)));
+    const kolko = zoznam.length===1 ? '1 hodina čaká' : (zoznam.length<5 ? zoznam.length+' hodiny čakajú' : zoznam.length+' hodín čaká');
+    if(zoznam.length) await raise('nepotvrdene_'+todayStr,'warning','📋 Hodiny bez potvrdenej dochádzky',
+      kolko+' na potvrdenie — klientkam sa zatiaľ nepripísala návšteva. '
+      + zoznam.slice(0,5).map(z=>z.den.split('-').reverse().join('. ')+' '+z.kde.trim()+' ('+z.ludi+')').join(' · ')
+      + (zoznam.length>5 ? ' a ďalšie…' : ''));
+  }catch(e){ console.error('alert nepotvrdené hodiny:', e.message); }
 
   return raised;
 }
