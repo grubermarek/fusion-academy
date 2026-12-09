@@ -108,7 +108,7 @@ sk:{
   'sched.days':'Nedeľa,Pondelok,Utorok,Streda,Štvrtok,Piatok,Sobota',
 
   /* ── Online hodiny ── */
-  'onl.title':'Online <span>Fitness & Tanec</span>','onl.sub':'Cvičte odkiaľkoľvek · Live stream · Záznamy hodín',
+  'onl.title':'Online <span>Fitness & Tanec</span>','onl.sub':'Záznamy odvysielaných hodín · cvičte odkiaľkoľvek',
   'onl.pick':'Vyberte si plán','onl.pick_sub':'Prístup k online hodinám a živým prenosom',
   'onl.no_mem':'Bez aktívneho členstva','onl.live_h':'Live hodiny',
   'onl.watch':'Sledovať','onl.join_live':'Naživo','onl.archive':'Archív','onl.soon':'Stream čoskoro','onl.needs_mem':'Vyžaduje členstvo',
@@ -122,7 +122,7 @@ sk:{
   'dock.role_client':'Osobný','dock.role_admin':'Firemný','dock.role_trainer':'Trénerský','dock.role_assist':'Asistent',
   'dash.book_h':'Zarezervovať hodinu','dash.my_bookings':'Moje aktívne rezervácie','dash.qr':'Môj QR Check-in',
   'dash.private':'Súkromné hodiny','dash.friends':'Priatelia & profil',
-  'dash.qa_sched':'Rozvrh hodín','dash.qa_buy':'Kúpiť členstvo','dash.qa_shop':'E-shop','dash.qa_online':'Online hodiny','dash.qa_meal':'Jedálny plán','dash.qa_comm':'Komunita',
+  'dash.qa_sched':'Rozvrh hodín','dash.qa_buy':'Kúpiť členstvo','dash.qa_shop':'E-shop','dash.qa_online':'Záznamy hodín','dash.qa_meal':'Jedálny plán','dash.qa_comm':'Komunita',
   'dash.mc_buy':'Kúpiť / obnoviť členstvo','dash.mc_cancel_sub':'Zrušiť automatický mesačný odber',
   'dash.no_bookings':'Zatiaľ žiadne rezervácie – zarezervuj si hodinu hore!',
   'dash.no_notifs':'Žiadne notifikácie','dash.show_all':'Zobraziť všetky',
@@ -231,7 +231,7 @@ en:{
   'sched.waitlist':'⏳ Added to the waitlist for {name}. We’ll let you know if a spot opens up.',
   'sched.days':'Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday',
 
-  'onl.title':'Online <span>Fitness & Dance</span>','onl.sub':'Work out from anywhere · Live stream · Class recordings',
+  'onl.title':'Online <span>Fitness & Dance</span>','onl.sub':'Class recordings · work out from anywhere',
   'onl.pick':'Choose your plan','onl.pick_sub':'Access to online classes and live streams',
   'onl.no_mem':'No active membership','onl.live_h':'Live classes',
   'onl.watch':'Watch','onl.join_live':'Live','onl.archive':'Archive','onl.soon':'Stream coming soon','onl.needs_mem':'Requires membership',
@@ -244,7 +244,7 @@ en:{
   'dock.role_client':'Personal','dock.role_admin':'Business','dock.role_trainer':'Trainer','dock.role_assist':'Assistant',
   'dash.book_h':'Book a class','dash.my_bookings':'My active bookings','dash.qr':'My QR check-in',
   'dash.private':'Private lessons','dash.friends':'Friends & profile',
-  'dash.qa_sched':'Class schedule','dash.qa_buy':'Buy membership','dash.qa_shop':'E-shop','dash.qa_online':'Online classes','dash.qa_meal':'Meal plan','dash.qa_comm':'Community',
+  'dash.qa_sched':'Class schedule','dash.qa_buy':'Buy membership','dash.qa_shop':'E-shop','dash.qa_online':'Class recordings','dash.qa_meal':'Meal plan','dash.qa_comm':'Community',
   'dash.mc_buy':'Buy / renew membership','dash.mc_cancel_sub':'Cancel monthly auto-renewal',
   'dash.no_bookings':'No bookings yet – book a class above!',
   'dash.no_notifs':'No notifications','dash.show_all':'Show all',
@@ -352,7 +352,7 @@ uk:{
   'sched.waitlist':'⏳ Додано до листа очікування на {name}. Повідомимо, якщо звільниться місце.',
   'sched.days':'Неділя,Понеділок,Вівторок,Середа,Четвер,П’ятниця,Субота',
 
-  'onl.title':'Online <span>Фітнес і Танці</span>','onl.sub':'Тренуйся будь-де · Live stream · Записи занять',
+  'onl.title':'Online <span>Фітнес і Танці</span>','onl.sub':'Записи занять · тренуйся будь-де',
   'onl.pick':'Обери свій план','onl.pick_sub':'Доступ до online занять і прямих трансляцій',
   'onl.no_mem':'Немає активного абонемента','onl.live_h':'Live заняття',
   'onl.watch':'Дивитися','onl.join_live':'Наживо','onl.archive':'Архів','onl.soon':'Стрім незабаром','onl.needs_mem':'Потрібен абонемент',
@@ -365,7 +365,7 @@ uk:{
   'dock.role_client':'Особистий','dock.role_admin':'Бізнес','dock.role_trainer':'Тренерський','dock.role_assist':'Асистент',
   'dash.book_h':'Забронювати заняття','dash.my_bookings':'Мої активні бронювання','dash.qr':'Мій QR check-in',
   'dash.private':'Приватні заняття','dash.friends':'Друзі та профіль',
-  'dash.qa_sched':'Розклад занять','dash.qa_buy':'Купити абонемент','dash.qa_shop':'E-shop','dash.qa_online':'Online заняття','dash.qa_meal':'План харчування','dash.qa_comm':'Спільнота',
+  'dash.qa_sched':'Розклад занять','dash.qa_buy':'Купити абонемент','dash.qa_shop':'E-shop','dash.qa_online':'Записи занять','dash.qa_meal':'План харчування','dash.qa_comm':'Спільнота',
   'dash.mc_buy':'Купити / продовжити абонемент','dash.mc_cancel_sub':'Скасувати щомісячне автопродовження',
   'dash.no_bookings':'Поки що немає бронювань – забронюй заняття вище!',
   'dash.no_notifs':'Немає сповіщень','dash.show_all':'Показати всі',

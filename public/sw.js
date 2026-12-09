@@ -1,4 +1,4 @@
-﻿const CACHE = 'fa-v794';
+﻿const CACHE = 'fa-v795';
 const STATIC = ['/fa-theme.css','/aurora.css','/logo-mark.png','/logo-wordmark.png'];
 
 self.addEventListener('install', e=>{
