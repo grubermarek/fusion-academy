@@ -23239,6 +23239,8 @@ app.get('/api/attendance/class/:classId', trainerAuth, async(req,res)=>{
         attendance_status: b.attendance_status||'pending',
         // Čím sa účasť dokázala — zoznam odlíši QR zápis od ručného označenia.
         attendance_source: b.attendance_source||null,
+        // Rozpracované zaškrtnutie trénerky, kým hodinu nepotvrdí (viď /api/attendance/mark).
+        present_mark: b.present_mark===true,
         is_child_booking: !!b.is_child_booking,
         child_name: b.child_name||null,
         booked_by_name: b.booked_by_name||null,
@@ -23713,6 +23715,44 @@ async function creditAttendance(u){
   })();
   return newCount;
 }
+
+// ── Rozpracovaná dochádzka ───────────────────────────────────────────────────
+// Zaškrtnutie „bola tu" sa musí držať na serveri (Marek 9. 12. 2026 — trénerky:
+// „zapíšeme si ich a po hodine to už nevidíme"). Doteraz žilo iba v prehliadači
+// a zmazal ho filter v zozname, prepnutie dňa, prepnutý tab, zamknutý telefón aj
+// obnovenie stránky. Keď potom trénerka hodinu potvrdila, odišlo to bez označených
+// prítomných a ženy, ktoré tam boli, dostali „neprišla" — Korytárky 1. 12. takto
+// 7 žien z 12, a hodiny z 24. 11. a 8. 12. ostali nepotvrdené úplne.
+// Značka je VLASTNÉ pole `present_mark`, nie attendance_status: ten si drží význam
+// „už sa pripísalo" a stráži sa podľa neho denný alert o nepotvrdených hodinách.
+// Návšteva ani body sa tu nepripisujú — to robí až potvrdenie hodiny.
+app.post('/api/attendance/mark', trainerAuth, async(req,res)=>{
+  try{
+    const b=await q.one(db.bookings,{_id:String(req.body.booking_id||'')});
+    if(!b) return res.status(404).json({error:'Rezervácia nenájdená'});
+    if(String(b.status||'').startsWith('cancelled')) return res.status(400).json({error:'Rezervácia je zrušená'});
+    const present=!!req.body.present;
+    // Odškrtnutie UŽ pripísanej účasti je vedomá oprava omylu: klientke sa odoberie
+    // návšteva, ktorú nemala dostať, a dostane neúčasť. Doteraz sa to v paneli
+    // nedalo vôbec — „bola tu" sa vykreslilo bez políčka a nikto to neopravil.
+    if(!present && b.status==='attended'){
+      await q.update(db.bookings,{_id:b._id},{$set:{status:'confirmed', attendance_status:'no_show',
+        attendance_source:'trainer', present_mark:false, present_mark_at:nowISO(), present_mark_by:req.trainerUser._id,
+        attended_undone_at:nowISO(), attended_undone_by:req.trainerUser._id}});
+      if(b.user_id){
+        const u=await q.one(db.users,{_id:b.user_id});
+        if(u) await q.update(db.users,{_id:u._id},{$set:{
+          visit_count:Math.max(0,(u.visit_count||0)-1), no_show_count:(u.no_show_count||0)+1}});
+      }
+      await auditLog(req,'attendance_undo',b._id,{status:'attended'},
+        {status:'confirmed', attendance_status:'no_show'},'Odškrtnuté v paneli dochádzky');
+      return res.json({ok:true, present:false, vratene:true});
+    }
+    await q.update(db.bookings,{_id:b._id},{$set:{present_mark:present,
+      present_mark_at:nowISO(), present_mark_by:req.trainerUser._id}});
+    res.json({ok:true, present});
+  }catch(e){ res.status(500).json({error:e.message}); }
+});
 
 // Tréner/admin: POTVRDIŤ HODINU ako absolvovanú — všetkým „confirmed" na daný termín
 // pripíše návštevu + body (a označí attended). Idempotentné (attended sa preskočia).

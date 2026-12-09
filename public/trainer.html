@@ -1238,9 +1238,14 @@ async function confirmTrainerSession(){
   // Zaškrtnuté = bola tu. Nezaškrtnutí dostanú „neprišla" — vrátane tých,
   // ktorých checkbox tréner vôbec nevidel (QR-checknutí ho nemajú, tí sú už attended).
   const present=[...document.querySelectorAll('.att-present:checked')].map(c=>c.value);
-  const nezaskrtnutych=document.querySelectorAll('.att-present').length - present.length;
-  const msg = present.length
-    ? `Potvrdiť hodinu?\n\n✅ ${present.length}× označená ako BOLA TU — pripíše sa návšteva + body.${nezaskrtnutych?`\n🚫 ${nezaskrtnutych}× dostane NEPRIŠLA (nezaškrtnutá a nezapísala sa QR kódom).`:''}`
+  // Varovanie smie počítať len tých, ktorým sa účasť ešte nepripísala. Políčko má
+  // aj tá, ktorej „bola tu" už je zapísané (QR alebo skorší zápis) — aby sa dal omyl
+  // opraviť —, ale potvrdenie hodiny sa jej nedotkne, takže do počtov nepatrí.
+  const pset=new Set(present);
+  const novych=_attendees.filter(b=>b.status!=='attended'&&pset.has(b.booking_id)).length;
+  const nezaskrtnutych=_attendees.filter(b=>b.status!=='attended'&&!pset.has(b.booking_id)).length;
+  const msg = novych
+    ? `Potvrdiť hodinu?\n\n✅ ${novych}× označená ako BOLA TU — pripíše sa návšteva + body.${nezaskrtnutych?`\n🚫 ${nezaskrtnutych}× dostane NEPRIŠLA (nezaškrtnutá a nezapísala sa QR kódom).`:''}`
     : (nezaskrtnutych
       ? `Neoznačil/a si nikoho ako prítomného.\n\n🚫 Všetkých ${nezaskrtnutych} prihlásených dostane NEPRIŠLA — nepripíše sa im návšteva ani body.\n\nKto sa zapísal QR kódom, návštevu už má.\n\nPotvrdiť takto?`
       : 'Potvrdiť túto hodinu ako odučenú?\n\nVšetci, čo tu boli, sa už zapísali QR kódom — nikomu ďalšiemu sa nič nepripíše.');
@@ -1252,6 +1257,29 @@ async function confirmTrainerSession(){
     loadAttendees(_currentClassId); loadSchedule&&loadSchedule();
     if(typeof loadTrainerEarnings==='function') loadTrainerEarnings();
   } else toast(r?.error||'Chyba', true);
+}
+// Zaškrtnutie „bola tu" sa ukladá OKAMŽITE (Marek 9. 12. 2026). Doteraz žilo len
+// v prehliadači a zmazal ho filter v zozname, prepnutie dňa aj zamknutý telefón —
+// trénerka potom potvrdila hodinu s prázdnym zoznamom a ženy, ktoré tam boli,
+// dostali „neprišla" (Korytárky 1. 12.: 7 z 12).
+async function attMark(bookingId, el){
+  const b=_attendees.find(x=>x.booking_id===bookingId);
+  const pripisane = b && b.status==='attended';
+  const nl=String.fromCharCode(10);
+  if(!el.checked && pripisane && !confirm('Odškrtnúť už pripísanú účasť?'+nl+nl+'Klientke sa odoberie návšteva aj body za túto hodinu a dostane „neprišla".')){
+    el.checked=true; return;
+  }
+  el.disabled=true;
+  const r=await api('/api/attendance/mark',{method:'POST',body:{booking_id:bookingId, present:el.checked}});
+  el.disabled=false;
+  if(r&&r.ok){
+    if(b){ b.present_mark=r.present; if(r.vratene){ b.status='confirmed'; b.attendance_status='no_show'; } }
+    if(r.vratene){ toast('↩️ Účasť vrátená — návšteva odobraná'); loadAttendees(_currentClassId); }
+    else renderAttendees(_attendees);
+  } else {
+    el.checked=!el.checked; // políčko nesmie klamať, že je uložené
+    toast(r?.error||'Nepodarilo sa uložiť — skús znova', true);
+  }
 }
 async function claimTrainerIns(classId, date){
   const r=await api('/api/attendance/session-instructor',{method:'POST',body:{class_id:classId, date}});
@@ -1368,7 +1396,17 @@ function renderAttendees(list){
     el.innerHTML='<div class="empty">📋 Žiadni prihlásení účastníci.<br><small>Môžete pridať klienta manuálne nižšie.</small></div>';
     return;
   }
-  const head = '<div class="att-head"><div>Klientka</div><div>Návštevy</div><div>Dochádzka</div>'
+  // Stav dochádzky na prvý pohľad — ráta sa z CELEJ hodiny, nie z filtrovaného zoznamu.
+  const vsetci=_attendees.length;
+  const bolaTu=_attendees.filter(b=>b.status==='attended').length;
+  const neprisli=_attendees.filter(b=>b.status!=='attended'&&b.attendance_status==='no_show').length;
+  const oznacene=_attendees.filter(b=>b.status!=='attended'&&b.attendance_status!=='no_show'&&b.present_mark===true).length;
+  const bezZnacky=Math.max(0,vsetci-bolaTu-neprisli-oznacene);
+  const uzavreta=vsetci>0 && (bolaTu+neprisli)===vsetci;
+  const stav = uzavreta
+    ? '<div style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.35);color:#4ade80;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:.84rem;font-weight:700">✅ Dochádzka je uzavretá — '+bolaTu+'× bola tu'+(neprisli?', '+neprisli+'× neprišla':'')+'<br><span style="font-weight:500;color:var(--muted)">Keď niekto dobehol neskôr, pridaj ju nižšie a hodinu potvrď ešte raz — pripíše sa len jej.</span></div>'
+    : '<div style="background:rgba(201,168,76,.12);border:1px solid var(--gold-border);color:var(--gold);border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:.84rem;font-weight:700">⏳ Dochádzka ešte NIE JE uzavretá — ✅ '+(bolaTu+oznacene)+' označených, ⬜ '+bezZnacky+' bez označenia'+(neprisli?', 🚫 '+neprisli+'× neprišla':'')+'<br><span style="font-weight:500;color:var(--muted)">Zaškrtnutia sú uložené na serveri. Hodinu uzavri tlačidlom „Potvrdiť hodinu“.</span></div>';
+  const head = stav + '<div class="att-head"><div>Klientka</div><div>Návštevy</div><div>Dochádzka</div>'
              + '<div>Čím platí</div><div>Členstvo</div><div></div></div>';
   el.innerHTML = head + list.map(b=>{
     const initials = (b.name||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
@@ -1389,11 +1427,21 @@ function renderAttendees(list){
     // Účasť sa dokazuje, nepredpokladá: kto sa nezapísal QR kódom a koho tu
     // neoznačíš, dostane pri potvrdení hodiny NEPRIŠLA. Aj tá, ktorá už neprišla
     // má checkbox — aby sa dala oprava spraviť rovno tu.
-    statusHtml = b.status==='attended'
-      ? `<span class="att-badge" style="background:rgba(74,222,128,.18);color:#4ade80;border:1px solid rgba(74,222,128,.35)"><i class="bi bi-check-circle-fill"></i>Bola tu${b.attendance_source==='qr'?' · QR':''}</span>`
-      : `<label class="att-badge" style="background:${b.attendance_status==='no_show'?'rgba(224,86,86,.15)':'rgba(255,255,255,.05)'};color:${b.attendance_status==='no_show'?'#ff8a8a':'var(--muted)'};border:1px solid ${b.attendance_status==='no_show'?'rgba(224,86,86,.4)':'transparent'};cursor:pointer;display:inline-flex;align-items:center;gap:6px" title="Zaškrtni, ak tu dnes bola. Kto ostane nezaškrtnutý, dostane pri potvrdení hodiny „neprišla".">
-             <input type="checkbox" class="att-present" value="${b.booking_id}" style="accent-color:#4ade80"> ${b.attendance_status==='no_show'?'🚫 neprišla — opraviť na „bola tu"':'bola tu'}
-           </label>`;
+    // Zaškrtnutie sa ukladá hneď (attMark), takže ho už nezmaže filter, prepnutie dňa
+    // ani zamknutý telefón. Políčko má aj tá, ktorej je účasť už pripísaná — inak sa
+    // omylom označená prítomnosť nedala v paneli nikdy opraviť.
+    const jeTu = b.status==='attended';
+    const neprisla = b.attendance_status==='no_show';
+    const zaskrtnute = jeTu || b.present_mark===true;
+    const farba = jeTu ? ['rgba(74,222,128,.18)','#4ade80','rgba(74,222,128,.35)']
+      : (zaskrtnute ? ['rgba(74,222,128,.10)','#9ae6b4','rgba(74,222,128,.3)']
+      : (neprisla ? ['rgba(224,86,86,.15)','#ff8a8a','rgba(224,86,86,.4)']
+      : ['rgba(255,255,255,.05)','var(--muted)','transparent']));
+    const popis = jeTu ? ('Bola tu'+(b.attendance_source==='qr'?' · QR':''))
+      : (zaskrtnute ? 'označená — potvrď hodinu' : (neprisla ? '🚫 neprišla — opraviť na „bola tu"' : 'bola tu'));
+    statusHtml = `<label class="att-badge" style="background:${farba[0]};color:${farba[1]};border:1px solid ${farba[2]};cursor:pointer;display:inline-flex;align-items:center;gap:6px" title="${jeTu?'Účasť je už pripísaná. Odškrtnutím sa návšteva odoberie.':'Zaškrtni, ak tu bola — ukladá sa hneď. Kto ostane nezaškrtnutý, dostane pri potvrdení hodiny „neprišla".'}">
+           <input type="checkbox" class="att-present" value="${b.booking_id}"${zaskrtnute?' checked':''} onchange="attMark('${b.booking_id}',this)" style="accent-color:#4ade80"> ${popis}
+         </label>`;
     // Čím je hodina uhradená (zo samotnej rezervácie).
     accHtml = acc
       ? `<span class="att-badge" style="background:${acc[1]}22;color:${acc[1]};border:1px solid ${acc[1]}66;font-weight:700">${acc[0]}</span>`
