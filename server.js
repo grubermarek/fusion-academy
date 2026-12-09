@@ -17456,13 +17456,22 @@ app.post('/api/admin/online-refund', adminAuth, async(req,res)=>{
     for(const b of uplatnene) (poKlientke[b.user_id]=poKlientke[b.user_id]||[]).push(b);
     // Kto kupón ešte len drží v peňaženke, nemá ho kde uplatniť rovnako ako ostatné.
     const drzitelia=(await q.find(db.users,{})).filter(u=>(u.online_passes||0)>0);
-    const oznam = async(uid, n, drzane)=>{
-      const kus = n+drzane===1 ? '1 vstup' : (n+drzane)+' vstupy';
+    // Oznam musí povedať, čo presne sa vrátilo — nie „kupón" tej, ktorá dala vstup.
+    const oznam = async(uid, nPass, nEntry, nCredit, drzane)=>{
+      const casti=[];
+      if(forma==='vstup'){
+        const v=nPass+nEntry+drzane;
+        if(v) casti.push(v+'× vstup na bežnú hodinu');
+      } else {
+        if(nPass) casti.push(nPass+'× kupón na online hodinu');
+        if(nEntry) casti.push(nEntry+'× vstup z permanentky');
+      }
+      if(nCredit) casti.push(nCredit+'× kredit');
+      if(!casti.length) return;
+      const co=casti.join(' a ');
       await q.insert(db.notifications,{user_id:uid, type:'credit',
-        title: forma==='vstup' ? '🎟️ Vrátili sme ti vstup' : '🎟️ Vrátili sme ti kupón',
-        body: forma==='vstup'
-          ? `Živé online vysielania teraz nerobíme, takže kupón na online hodinu by si nemala kde uplatniť. Namiesto neho máš ${kus} na bežnú hodinu — platí na akúkoľvek hodinu v rozvrhu. Ďakujeme za trpezlivosť! 💛`
-          : `Živé online vysielania teraz nerobíme. Kupón na online hodinu, ktorý si uplatnila, ti vraciame — ${n+drzane}× ho máš zase v profile. Ďakujeme za trpezlivosť! 💛`,
+        title:'🎟️ Vrátili sme ti, čo si dala za online hodinu',
+        body:`Živé online vysielania teraz nerobíme, tak si to nemala kde využiť. Vrátili sme ti ${co} — nájdeš to vo svojom profile. Ďakujeme za trpezlivosť! 💛`,
         read:false, created_at:nowISO()}).catch(()=>{});
     };
     const report=[];
@@ -17483,14 +17492,14 @@ app.post('/api/admin/online-refund', adminAuth, async(req,res)=>{
       if(Object.keys(set).length) await q.update(db.users,{_id:uid},{$set:set});
       for(const b of bs) await q.update(db.bookings,{_id:b._id},{$set:{access_method:'online_refunded',
         online_refund_at:nowISO(), online_refund_form:forma}});
-      await oznam(uid, nPass+nEntry+nCredit, drzane);
+      await oznam(uid, nPass, nEntry, nCredit, drzane);
       report.push({klientka:u.name, kupon:nPass, vstup:nEntry, kredit:nCredit, drzane_kupony:drzane});
     }
     for(const u of drzitelia){
       if(poKlientke[u._id] || forma!=='vstup') continue;   // už vyriešená vyššie / kupón jej ostáva
       const n=+(u.online_passes||0);
       await q.update(db.users,{_id:u._id},{$set:{online_passes:0, single_entries:(u.single_entries||0)+n}});
-      await oznam(u._id, 0, n);
+      await oznam(u._id, 0, 0, 0, n);
       report.push({klientka:u.name, kupon:0, vstup:0, kredit:0, drzane_kupony:n});
     }
     await q.insert(db.settings,{key:guard, value:{forma, pocet:report.length, report}, at:nowISO()}).catch(()=>{});
