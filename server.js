@@ -19070,8 +19070,14 @@ async function adminPayNotify(user, kind, title, body){
 // Výber platby na mieste. Keď si klientka pri rezervácii vybrala konkrétny plán
 // (permanentka, členstvo), MUSÍ sa aktivovať — inak zaplatí 80 € a nedostane nič.
 // Predtým sa všetko zapisovalo ako „jednorazový vstup" a plán sa ignoroval.
-async function vyberVstupne(b, { amount, method, by, byName }) {
+// `silent` — dopisujeme platbu spätne (klientka zaplatila dávno, len to nikto nezapísal):
+// doklad sa vystaví, ale neposiela sa, a klientke nechodí „prijali sme platbu".
+// Tržba aj doklad patria DŇU HODINY, nie dňu, keď sa to dopísalo.
+async function vyberVstupne(b, { amount, method, by, byName, silent }) {
   const methodTxt = method==='cash' ? 'hotovosť' : (method==='card' ? 'karta' : 'prevod');
+  const den = /^\d{4}-\d{2}-\d{2}$/.test(String(b.booking_date||'')) ? String(b.booking_date) : today();
+  const datovanie = { date:den, month:den.slice(0,7) };
+  const dokladDatum = { issued_at:den, paid_at:den };
   const plan = b.pay_plan && MEMBERSHIP_PLANS[b.pay_plan] ? MEMBERSHIP_PLANS[b.pay_plan] : null;
   const jeBalik = plan && plan.type==='bundle';
   const buyer = await q.one(db.users,{_id:b.user_id});
@@ -19089,12 +19095,12 @@ async function vyberVstupne(b, { amount, method, by, byName }) {
     await q.insert(db.transactions,{type:'membership', user_id:b.user_id, user_name:b.user_name,
       amount, payment_method:method, plan_id:b.pay_plan,
       note:`${plan.name} — predané na hodine ${b.class_name} ${b.booking_date} (${methodTxt})`,
-      booking_id:b._id, created_at:nowISO(), month:today().slice(0,7)});
+      booking_id:b._id, created_at:nowISO(), ...datovanie});
     createInvoice({user_id:b.user_id, client_name:b.user_name, client_email:buyer?.email,
       items:[{desc:`${plan.name} — predané na hodine (${b.booking_date})`, qty:1, total:amount}],
-      total:amount, method:methodTxt});
+      total:amount, method:methodTxt, silent:!!silent, ...dokladDatum});
     awardPurchaseCommission({buyer_id:b.user_id, amount, product_name:plan.name}).catch?.(()=>{});
-    await q.insert(db.notifications,{user_id:b.user_id,type:'payment',
+    if(!silent) await q.insert(db.notifications,{user_id:b.user_id,type:'payment',
       title:'🧾 Potvrdenie o platbe — '+plan.name,
       body:`Prijali sme ${amount.toFixed(2)} € (${methodTxt}) za ${plan.name}.`+
         (jeBalik ? ' Vstupy máš pripísané v aplikácii.' : ' Členstvo je aktívne.'),
@@ -19102,11 +19108,11 @@ async function vyberVstupne(b, { amount, method, by, byName }) {
   } else {
     await q.insert(db.transactions,{type:'single_entry', user_id:b.user_id, user_name:b.user_name,
       amount, payment_method:method, note:`Jednorazový vstup — ${b.class_name} ${b.booking_date} (${methodTxt})`,
-      booking_id:b._id, created_at:nowISO(), month:today().slice(0,7)});
+      booking_id:b._id, created_at:nowISO(), ...datovanie});
     createInvoice({user_id:b.user_id, client_name:b.user_name, client_email:buyer?.email,
       items:[{desc:`Jednorazový vstup — ${b.class_name} (${b.booking_date})`, qty:1, total:amount}],
-      total:amount, method:methodTxt});
-    await q.insert(db.notifications,{user_id:b.user_id,type:'payment',
+      total:amount, method:methodTxt, silent:!!silent, ...dokladDatum});
+    if(!silent) await q.insert(db.notifications,{user_id:b.user_id,type:'payment',
       title:'🧾 Potvrdenie o platbe — vstup',
       body:`Prijali sme ${amount.toFixed(2)} € (${methodTxt}) za vstup na ${b.class_name} ${b.booking_date}. Ďakujeme!`,
       read:false, created_at:nowISO()}).catch(()=>{});
@@ -19211,7 +19217,8 @@ app.post('/api/admin/bookings/:id/collect', (req,res,next)=>trainerAuth(req,res,
       const t=await q.one(db.users,{_id:String(req.body.by_trainer_id)});
       if(t) vyberca=t;
     }
-    const vysl=await vyberVstupne(b,{amount, method, by:vyberca?._id||req.session.uid, byName:vyberca?.name||'—'});
+    const vysl=await vyberVstupne(b,{amount, method, by:vyberca?._id||req.session.uid, byName:vyberca?.name||'—',
+      silent:!!req.body.silent});
     // Adminovi to hlásime len ak vyberal niekto iný — inak by si Marek posielal
     // notifikácie sám sebe pri každom vstupnom.
     if(method==='cash' && amount>0){
