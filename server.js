@@ -22624,6 +22624,43 @@ app.post('/api/admin/cash/:id/handover', adminAuth, async(req,res)=>{
   }catch(e){ res.status(500).json({error:e.message}); }
 });
 
+// Hromadné uzavretie hotovosti u jedného trénera (alebo za jeden mesiac).
+//   mode 'payout' — tréner si peniaze nechal a výplata bola/bude o ne nižšia.
+//                   Zrážka OSTÁVA, len sa prestane tváriť, že má ešte niečo odovzdať.
+//   mode 'handed'  — peniaze fyzicky prišli do firmy. Zrážka zmizne, takže pri už
+//                   vyplatenom mesiaci by výplata spätne vyskočila nahor — na to
+//                   treba povedať force:true, inak to appka odmietne.
+app.post('/api/admin/cash/settle', adminAuth, async(req,res)=>{
+  try{
+    const trainer=String(req.body.trainer||'').trim();
+    const mode=req.body.mode==='handed'?'handed':'payout';
+    const month=req.body.month?String(req.body.month).slice(0,7):null;
+    if(!trainer) return res.status(400).json({error:'Chýba tréner'});
+    const filt={_type:'cash_collected', trainer_name:trainer, status:'held'};
+    if(month) filt.month=month;
+    const rows=await q.find(db.payouts,filt);
+    if(!rows.length) return res.status(400).json({error:`${trainer} nemá nevyrovnanú hotovosť${month?' za '+month:''}`});
+    if(mode==='handed' && !req.body.force){
+      const zavrete=[];
+      for(const m of [...new Set(rows.map(r=>r.month))]){
+        const p=await q.one(db.payouts,{trainer, month:m, _type:{$exists:false}});
+        if(p && ['paid','partial'].includes(p.status)) zavrete.push(m);
+      }
+      if(zavrete.length) return res.status(400).json({error:`Mesiace ${zavrete.join(', ')} sú už vyplatené — prevzatie by výplatu spätne zdvihlo. Ak peniaze naozaj prišli, zopakuj s force:true.`});
+    }
+    const stav=mode==='handed'?'settled_handed':'settled_payout';
+    let suma=0;
+    for(const r of rows){
+      await q.update(db.payouts,{_id:r._id},{$set:{status:stav, settled_at:nowISO(),
+        settled_by:(req.user?.name||'Admin')+(mode==='handed'?' — prevzaté':' — zúčtované s výplatou')}});
+      suma+=+r.amount||0;
+    }
+    suma=+suma.toFixed(2);
+    await auditLog(req,'cash_settle_bulk',`${trainer} ${suma.toFixed(2)} € · ${stav}`,null,{count:rows.length, month, mode},String(req.body.reason||''));
+    res.json({ok:true, count:rows.length, suma, status:stav});
+  }catch(e){ res.status(500).json({error:e.message}); }
+});
+
 app.get('/api/trainer/earnings', trainerAuth, async(req,res)=>{
   try {
     // Zárobky sú OSOBNÉ — vždy pre reálne prihláseného človeka (nie mentora asistenta).
