@@ -17556,7 +17556,15 @@ app.put('/api/admin/payouts/:id', adminAuth, async(req,res)=>{
     if(req.body.deductions!==undefined) patch.deductions=+req.body.deductions||0;
     if(req.body.note!==undefined) patch.note=String(req.body.note);
     const deductions=patch.deductions!==undefined?patch.deductions:p.deductions;
-    patch.total=+(p.base+p.bonuses-deductions).toFixed(2);
+    // Súčet sa musí rátať rovnako ako v prehľade výplat a pri vyplácaní — inak by
+    // ručná zrážka zahodila affiliate, tipy, súkromné hodiny aj hotovosť u trénera.
+    const tUser=await q.one(db.users,{name:p.trainer});
+    const affiliate = tUser ? await affiliateCommissionFor(tUser._id, p.month) : +(p.affiliate||0);
+    const tips = tUser ? await trainerTipsForMonth(tUser._id, p.month) : +(p.tips||0);
+    const priv = tUser ? (await privateEarningsFor(tUser._id, p.month)).amount : +(p.private||0);
+    const cash = await cashCollectedFor(p.trainer, p.month);
+    patch.affiliate=affiliate; patch.tips=tips; patch.private=priv; patch.cash_deduct=cash.deduct;
+    patch.total=+Math.max(0, p.base+p.bonuses+affiliate+tips+priv-deductions-cash.deduct).toFixed(2);
     patch.updated_at=nowISO();
     const histEntry={at:nowISO(), actor:req._auditActor||null, change:{...patch}, reason:req.body.reason||''};
     await q.update(db.payouts,{_id:p._id},{$set:patch, $push:{history:histEntry}});
@@ -17574,6 +17582,8 @@ app.post('/api/admin/payouts/pay', adminAuth, async(req,res)=>{
     const method=req.body.method;
     if(!trainer||!month) return res.status(400).json({error:'Chýba trainer/month'});
     if(!['card','cash'].includes(method)) return res.status(400).json({error:'Neplatný spôsob platby'});
+    // Tiché zapísanie: dopisujeme niečo spätne a trénerovi nemá odísť páska ani oznam.
+    const silent=!!req.body.silent;
     // 1) zabezpeč záznam výplaty (vygeneruj ak chýba) — zamkne čísla z dochádzky + affiliate
     const stats=(await trainerMonthStats(month)).find(s=>s.instructor===trainer)||{sessions:0,attendances:0,revenue:0,newClients:0,fullClasses:0,session_atts:[]};
     const rule=await q.one(db.payout_rules,{trainer});
@@ -17605,7 +17615,8 @@ app.post('/api/admin/payouts/pay', adminAuth, async(req,res)=>{
     const payMeta={ status:fullyPaid?'paid':'partial', payment_method:method, paid_at:nowISO(),
       paid_by_name:req.trainerUser?.name||req._auditActor?.name||'Admin',
       payments, paid_total, premium_total,
-      base, bonuses, affiliate, tips, private:priv.amount, deductions, cash_deduct:cash.deduct, total, stats, updated_at:nowISO() };
+      base, bonuses, affiliate, tips, private:priv.amount, deductions, cash_deduct:cash.deduct, total, stats, updated_at:nowISO(),
+      ...(silent?{silent_pay:true}:{}) };
     // Označ 'held' hotovosť ako zúčtovanú s výplatou (peniaze si nechal, výplata je o to nižšia)
     for(const cr of cash.rows.filter(r=>r.status==='held')){
       await q.update(db.payouts,{_id:cr._id},{$set:{status:'settled_payout', settled_at:nowISO(), settled_by:'výplata '+month}});
@@ -17617,7 +17628,7 @@ app.post('/api/admin/payouts/pay', adminAuth, async(req,res)=>{
     const methodTxt = method==='cash' ? 'v hotovosti' : 'kartou / prevodom';
     const [y,mo]=month.split('-'); const MONTHS_SK=['','január','február','marec','apríl','máj','jún','júl','august','september','október','november','december'];
     const monthTxt=`${MONTHS_SK[+mo]||mo} ${y}`;
-    if(tUser){
+    if(tUser && !silent){
       await q.insert(db.notifications,{ user_id:tUser._id, type:'payout',
         title: fullyPaid ? `💵 Výplata za ${monthTxt}: ${paid_total.toFixed(2)} €` : `💵 Vyplatené ${amount.toFixed(2)} € za ${monthTxt}`,
         body: fullyPaid
@@ -19104,9 +19115,10 @@ async function vyberVstupne(b, { amount, method, by, byName }) {
 
   // Hotovosť ostáva u toho, kto ju vybral, kým ju neodovzdá.
   if(method==='cash' && amount>0){
+    const h=await hotovostObdobie(byName, b.booking_date);   // dňom hodiny, nie dňom kliknutia
     await q.insert(db.payouts,{_type:'cash_collected', trainer_id:by, trainer_name:byName||'—', amount,
       note:(plan?plan.name:'Vstup')+' — '+b.user_name+' · '+b.class_name+' '+b.booking_date,
-      booking_id:b._id, month:today().slice(0,7), date:today(), status:'held', created_at:nowISO()}).catch(()=>{});
+      booking_id:b._id, month:h.month, date:h.date, status:'held', created_at:nowISO()}).catch(()=>{});
   }
   return { plan: plan? plan.name : null, bundle: !!jeBalik };
 }
@@ -21721,8 +21733,9 @@ app.post('/api/trainer/private-manual', trainerAuth, async(req,res)=>{
       recorded_by:t._id, created_at:nowISO()}).catch(()=>{});
     // Hotovosť u trénera → rovnaká automatizácia ako pri predaji na mieste
     if(pay_method==='cash' && price>0){
+      const hs=await hotovostObdobie(t.name, date);        // dňom hodiny, nie dňom zápisu
       await q.insert(db.payouts,{_type:'cash_collected', trainer_id:t._id, trainer_name:t.name, amount:price,
-        note:`Súkromná hodina — ${name}`, month:today().slice(0,7), date:today(), status:'held', created_at:nowISO()});
+        note:`Súkromná hodina — ${name}`, month:hs.month, date:hs.date, status:'held', created_at:nowISO()});
       const admins=await q.find(db.users,{is_admin:true});
       for(const a of admins) await q.insert(db.notifications,{user_id:a._id, type:'cash_collected',
         title:`💵 ${t.name}: súkromná hodina ${price.toFixed(2)} €`,
@@ -22022,9 +22035,10 @@ app.post('/api/private/complete', trainerAuth, async(req,res)=>{
     if(b.pay_method!=='prize') await q.insert(db.transactions,{type:'private_lesson', amount:price, user_id:b.client_id, user_name:b.client_name, date:today(), method:metoda, ...(cashReceived?{payment_method:'cash'}:{}), private_booking_id:b._id, note:`Súkromná hodina ${b.trainer_name} ${b.date} ${b.time_start}${cashReceived?' (hotovosť u trénera)':pay==='transfer'?' (na účet)':''}`, created_at:nowISO()}).catch(()=>{});
     if(cashReceived){
       // Mesiac hodiny — do rovnakého mesiaca ide aj podiel trénera (privateEarningsFor ráta podľa dátumu hodiny)
+      const hp=await hotovostObdobie(b.trainer_name, b.date);
       await q.insert(db.payouts,{_type:'cash_collected', trainer_id:b.trainer_id, trainer_name:b.trainer_name,
         amount:price, note:`Súkromná hodina — ${b.client_name}`, private_booking_id:b._id,
-        month:String(b.date||today()).slice(0,7), date:today(), status:'held', created_at:nowISO()});
+        month:hp.month, date:hp.date, status:'held', created_at:nowISO()});
       for(const a of await q.find(db.users,{is_admin:true}))
         await q.insert(db.notifications,{user_id:a._id, type:'cash_collected',
           title:`💵 ${b.trainer_name}: súkromná hodina ${price.toFixed(2)} €`,
@@ -22345,6 +22359,19 @@ async function trainerTipsForMonth(userId, month){
 // zúčtuje s výplatou (peniaze si nechá a o to menej dostane).
 // Záznamy žijú v db.payouts s _type:'cash_collected' (rovnaký vzor ako body_analysis).
 // status: 'held' (má u seba) | 'settled_handed' (odovzdal admin prevzal) | 'settled_payout' (zúčtované s výplatou)
+// Do ktorého mesiaca hotovosť patrí. Rozhoduje DEŇ HODINY, nie deň kliknutia — inak
+// vstupné z novembrovej hodiny zapísané 1. 12. zníži decembrovú výplatu a november
+// vyjde o toľko vyšší. Výnimka: už vyplatený (aj čiastočne) mesiac necháme zavretý,
+// zrážka ide do aktuálneho, aby sa uzavretá výplata spätne nemenila.
+async function hotovostObdobie(trainerName, datum){
+  const dnes=today();
+  const d=/^\d{4}-\d{2}-\d{2}$/.test(String(datum||'')) ? String(datum) : dnes;
+  const m=d.slice(0,7);
+  if(m>=dnes.slice(0,7)) return {date:d, month:m};
+  const rec=trainerName ? await q.one(db.payouts,{trainer:trainerName, month:m, _type:{$exists:false}}) : null;
+  if(rec && ['paid','partial'].includes(rec.status)) return {date:dnes, month:dnes.slice(0,7)};
+  return {date:d, month:m};
+}
 async function cashCollectedFor(trainerName, month){
   const rows=await q.find(db.payouts,{_type:'cash_collected', trainer_name:trainerName, month});
   const active=rows.filter(r=>r.status!=='settled_handed'); // odovzdané sa už nezráža
