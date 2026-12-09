@@ -556,7 +556,7 @@
     <details style="margin-top:12px;text-align:left;background:#131313;border:1px solid #242424;border-radius:12px;padding:10px 14px">
       <summary style="cursor:pointer;font-size:.82rem;color:var(--gold,#C9A84C);font-weight:700;list-style:none">ℹ️ Čo je koleso dennej odmeny?</summary>
       <div style="font-size:.8rem;color:var(--muted,#999);line-height:1.65;margin-top:8px">
-        <p style="margin:0 0 8px">Naša <b style="color:#ddd">denná odmena za vernosť</b> — raz denne si zadarmo zatočíš a <b style="color:#81c784">vždy niečo vyhráš</b>: body do súťaže o Klientku mesiaca (+1 až +10), občas <b style="color:#7ec8e3">online hodinu zdarma</b> a raz do mesiaca padne jednej z nás <b style="color:#e7c878">🩺 Tanita meranie zdarma</b> (profesionálna analýza zloženia tela).</p>
+        <p style="margin:0 0 8px">Naša <b style="color:#ddd">denná odmena za vernosť</b> — raz denne si zadarmo zatočíš a <b style="color:#81c784">vždy niečo vyhráš</b>: body do súťaže o Klientku mesiaca (+1 až +10) a raz do mesiaca padne jednej z nás <b style="color:#e7c878">🩺 Tanita meranie zdarma</b> (profesionálna analýza zloženia tela).</p>
         <p style="margin:0 0 8px">Každý deň točenia ti rastie <b style="color:#ff9f43">🔥 séria</b>. Za vytrvalosť prichádzajú extra odmeny: <b>7 dní → +5 bodov · 30 dní → +15 bodov · 90 dní → 5 € kredit · 180 dní → súkromná hodina zdarma</b>. Vynechaný deň sériu preruší — tak nezabudni! 😉</p>
         <p style="margin:0">Žiadny hazard — nič nevkladáš, nič neriskuješ. Je to naše poďakovanie, že si súčasťou Fusion Academy. 💛</p>
       </div>
@@ -1129,9 +1129,9 @@ function renderUnlockCards(me){
   const plan=me?.membership?.plan_id||null;
   const ONLINE=['silver','gold','online_basic','online_premium'];
   const feats=[
-    {f:'silver',ic:'🥈',title:'Silver výhody',sub:'Metabolická analýza tela (Tanita) + Online hodiny LIVE',open:['silver','gold'].includes(plan),tier:'Silver',href:'/support',cta:'✓ Aktívne'},
+    {f:'silver',ic:'🥈',title:'Silver výhody',sub:'Metabolická analýza tela (Tanita) + Záznamy hodín',open:['silver','gold'].includes(plan),tier:'Silver',href:'/support',cta:'✓ Aktívne'},
     {f:'gold',ic:'🥇',title:'Gold výhody',sub:'Metabolická analýza + jedálniček na mieru + 30 % na súkromné hodiny',open:plan==='gold',tier:'Gold',href:'/support',cta:'✓ Aktívne'},
-    {f:'meal',ic:'🍽️',title:'Jedálniček na mieru',sub:'Osobný jedálniček na celý týždeň (Gold aj Online Premium)',open:['gold','online_premium'].includes(plan),tier:'Gold / Online Premium',href:'/jedalnicek',cta:'✓ Otvoriť jedálniček',lockHref:'/obchod'},
+    {f:'meal',ic:'🍽️',title:'Jedálniček na mieru',sub:'Osobný jedálniček na celý týždeň (Gold)',open:['gold','online_premium'].includes(plan),tier:'Gold / Online Premium',href:'/jedalnicek',cta:'✓ Otvoriť jedálniček',lockHref:'/obchod'},
   ];
   box.innerHTML=feats.map(x=>x.open
     ? `<a class="unlock-card open" href="${x.href}"><div class="uc-ic">${x.ic}</div><div class="uc-txt"><b>${x.title}</b><span>${x.sub}</span></div><div class="uc-badge open">${x.cta}</div></a>`
@@ -2792,7 +2792,9 @@ async function closeMonthlyWinnerCelebration(id){
 
 /* ─── Denná odmena: koleso + streak ─── */
 let _spinBusy=false, _spinRot=0, _spinOpen=false, _spinCanSpin=false, _spinTimer=null;
-const SPIN_SHORT=['+1 bod','+2 body','+1 bod','+5 bodov','+2 body','🩺 Tanita','💻 Online','+10 bodov'];
+// Poradie musí sedeť so SPIN_SEGMENTS na serveri. Siedmy výsek bol „💻 Online
+// hodina zdarma" — online vysielania sme 9. 12. 2026 zrušili, teraz sú tam body.
+const SPIN_SHORT=['+1 bod','+2 body','+1 bod','+5 bodov','+2 body','🩺 Tanita','+3 body','+10 bodov'];
 function toggleSpinCard(force){
   _spinOpen = force!==undefined ? !!force : !_spinOpen;
   document.getElementById('spinCard').style.display=_spinOpen?'block':'none';
@@ -2865,7 +2867,7 @@ async function doSpin(test){
     setTimeout(()=>{ document.getElementById('spinPrizeOverlay').style.display='none'; }, 5000);
     const res=document.getElementById('spinResult');
     res.innerHTML=`${escHtml(d.prize.label)}${d.prize.points?' do mesačnej súťaže':''}${d.milestone?`<br>🏆 <b>${escHtml(d.milestone.label)}</b> — ${escHtml(d.milestone.reward)}!`:''}`;
-    if(typeof launchConfetti==='function' && (d.milestone||['tanita','online1','p10'].includes(d.prize.key))) try{launchConfetti();}catch(e){}
+    if(typeof launchConfetti==='function' && (d.milestone||['tanita','p10'].includes(d.prize.key))) try{launchConfetti();}catch(e){}
     _spinBusy=false; if(!d.test) loadSpin(); else { btn.disabled=false; }
   }, 8600);
 }

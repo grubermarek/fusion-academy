@@ -14127,8 +14127,10 @@ const MEMBERSHIP_PLANS = {
   'gold':           { name:'Gold',           price:124.9, duration_days:30,  online:true,  color:'#C9A84C', meal:true },
   // Zrušený 9. 9. (deti majú bežné Bronze/Silver/Gold) — ostáva len pre staré záznamy.
   'kids':           { name:'Zumba Kids',     price:49.9, duration_days:30,  online:false, color:'#FF6B9D', kids:true, retired:true },
-  'online_basic':   { name:'Online Basic',   price:12.9, duration_days:30,  online:true,  color:'#4CAF50' },
-  'online_premium': { name:'Online Premium', price:67.9, duration_days:30,  online:true,  color:'#9C27B0', meal:true },
+  // Online členstvá zrušené 9. 12. 2026 (Marek: „nerobíme žiadne online vysielania").
+  // retired = nedajú sa kúpiť ani predať, staré záznamy a faktúry ostávajú čitateľné.
+  'online_basic':   { name:'Online Basic',   price:12.9, duration_days:30,  online:true,  color:'#4CAF50', retired:true },
+  'online_premium': { name:'Online Premium', price:67.9, duration_days:30,  online:true,  color:'#9C27B0', meal:true, retired:true },
   'vstup1':         { name:'Jednorazový vstup', price:10, duration_days:30, online:false, color:'#4CAF50', type:'bundle', entries:1 },
   'permanentka10':  { name:'10-vstupová permanentka', price:80, duration_days:90, online:false, color:'#FF9800', type:'bundle', entries:10 },
 };
@@ -17414,6 +17416,88 @@ async function vyplatyPrehlad(month, o){
   vyplatyCache.set(month,{at:Date.now(), rows});
   return rows;
 }
+// ── ONLINE VYSIELANIA VYPNUTÉ (Marek 9. 12. 2026) ───────────────────────────
+// „Nerobíme žiadne online vysielania, lebo ja netancujem a dievčatá nevedia
+// zapínať online." Hodiny kategórie Online sa deaktivujú a Online Zumba sa
+// stiahne z predaja. Online členstvá sú retired v MEMBERSHIP_PLANS a koleso už
+// online kupón nedáva. ZÁZNAMY HODÍN ostávajú — tie bežia aj bez vysielania.
+app.post('/api/admin/online-off', adminAuth, async(req,res)=>{
+  try{
+    const hodiny=await q.find(db.classes,{category:'Online', active:true});
+    for(const c of hodiny) await q.update(db.classes,{_id:c._id},{$set:{active:false,
+      deactivated_reason:'online_off_20261209', deactivated_at:nowISO()}});
+    const produkty=(await q.find(db.products,{})).filter(p=>p.active!==false && /online/i.test(p.name||''));
+    for(const p of produkty) await q.update(db.products,{_id:p._id},{$set:{active:false}});
+    await q.insert(db.settings,{key:'online_off_20261209',
+      value:{hodiny:hodiny.length, produkty:produkty.length}, at:nowISO()}).catch(()=>{});
+    res.json({ok:true,
+      hodiny:hodiny.map(c=>c.name+' · deň '+c.day_of_week+' '+c.time_start),
+      produkty:produkty.map(p=>p.name)});
+  }catch(e){ res.status(500).json({error:e.message}); }
+});
+
+// Vrátenie kupónov za online hodiny (Marek 9. 12. 2026: „všetkým, ktorí si
+// uplatnili kupóny na online hodinu, ich vráť, nemali ako využiť"). Výherný online
+// pass by dnes nemala kde uplatniť, preto sa štandardne vracia ako vstup na bežnú
+// hodinu; forma:'pass' vráti pôvodný kupón. Vstup z permanentky a kredit sa vracajú
+// vždy v tom, čo klientka stratila. Beží raz — poistka je záznam v settings.
+app.post('/api/admin/online-refund', adminAuth, async(req,res)=>{
+  try{
+    const forma = req.body.forma==='pass' ? 'pass' : 'vstup';
+    const guard = 'online_refund_20261209';
+    const hotovo = await q.one(db.settings,{key:guard});
+    if(hotovo && !req.body.znova) return res.json({ok:true, uz_spravene:true, vysledok:hotovo.value});
+    const onlineIds=new Set((await q.find(db.classes,{category:'Online'})).map(c=>c._id));
+    // 'online_refunded' tu zámerne NIE JE — tie sa vrátili už pri oprave 10. 8.
+    const uplatnene=(await q.find(db.bookings,{})).filter(b=>onlineIds.has(b.class_id)
+      && ['online_pass','single_entry','free_credit'].includes(b.access_method||'')
+      && !String(b.status||'').startsWith('cancelled'));
+    const poKlientke={};
+    for(const b of uplatnene) (poKlientke[b.user_id]=poKlientke[b.user_id]||[]).push(b);
+    // Kto kupón ešte len drží v peňaženke, nemá ho kde uplatniť rovnako ako ostatné.
+    const drzitelia=(await q.find(db.users,{})).filter(u=>(u.online_passes||0)>0);
+    const oznam = async(uid, n, drzane)=>{
+      const kus = n+drzane===1 ? '1 vstup' : (n+drzane)+' vstupy';
+      await q.insert(db.notifications,{user_id:uid, type:'credit',
+        title: forma==='vstup' ? '🎟️ Vrátili sme ti vstup' : '🎟️ Vrátili sme ti kupón',
+        body: forma==='vstup'
+          ? `Živé online vysielania teraz nerobíme, takže kupón na online hodinu by si nemala kde uplatniť. Namiesto neho máš ${kus} na bežnú hodinu — platí na akúkoľvek hodinu v rozvrhu. Ďakujeme za trpezlivosť! 💛`
+          : `Živé online vysielania teraz nerobíme. Kupón na online hodinu, ktorý si uplatnila, ti vraciame — ${n+drzane}× ho máš zase v profile. Ďakujeme za trpezlivosť! 💛`,
+        read:false, created_at:nowISO()}).catch(()=>{});
+    };
+    const report=[];
+    for(const [uid,bs] of Object.entries(poKlientke)){
+      const u=await q.one(db.users,{_id:uid}); if(!u) continue;
+      const nPass=bs.filter(b=>b.access_method==='online_pass').length;
+      const nEntry=bs.filter(b=>b.access_method==='single_entry').length;
+      const nCredit=bs.filter(b=>b.access_method==='free_credit').length;
+      const drzane=forma==='vstup' ? +(u.online_passes||0) : 0;
+      let vstupy=+(u.single_entries||0);
+      const set={};
+      if(nEntry){ vstupy+=nEntry; set.single_entries=vstupy; }
+      if(nCredit) set.free_credits=(u.free_credits||0)+nCredit;
+      if(nPass || drzane){
+        if(forma==='vstup'){ vstupy+=nPass+drzane; set.single_entries=vstupy; set.online_passes=0; }
+        else if(nPass) set.online_passes=(u.online_passes||0)+nPass;
+      }
+      if(Object.keys(set).length) await q.update(db.users,{_id:uid},{$set:set});
+      for(const b of bs) await q.update(db.bookings,{_id:b._id},{$set:{access_method:'online_refunded',
+        online_refund_at:nowISO(), online_refund_form:forma}});
+      await oznam(uid, nPass+nEntry+nCredit, drzane);
+      report.push({klientka:u.name, kupon:nPass, vstup:nEntry, kredit:nCredit, drzane_kupony:drzane});
+    }
+    for(const u of drzitelia){
+      if(poKlientke[u._id] || forma!=='vstup') continue;   // už vyriešená vyššie / kupón jej ostáva
+      const n=+(u.online_passes||0);
+      await q.update(db.users,{_id:u._id},{$set:{online_passes:0, single_entries:(u.single_entries||0)+n}});
+      await oznam(u._id, 0, n);
+      report.push({klientka:u.name, kupon:0, vstup:0, kredit:0, drzane_kupony:n});
+    }
+    await q.insert(db.settings,{key:guard, value:{forma, pocet:report.length, report}, at:nowISO()}).catch(()=>{});
+    res.json({ok:true, forma, pocet:report.length, report});
+  }catch(e){ res.status(500).json({error:e.message}); }
+});
+
 app.get('/api/admin/payouts', adminAuth, async(req,res)=>{
   try {
     const month=req.query.month||today().slice(0,7);
@@ -25265,7 +25349,10 @@ const SPIN_SEGMENTS=[ // poradie = výseky kolesa na dashboarde
   {key:'p5', label:'+5 bodov',points:5},
   {key:'p2b',label:'+2 body', points:2},
   {key:'tanita', label:'🩺 Tanita meranie zdarma', points:0},
-  {key:'online1',label:'💻 Online hodina zdarma', points:0},
+  // Bol tu kupón na online hodinu. Online vysielania sme 9. 12. 2026 zrušili,
+  // tak by sa nemala kde uplatniť — výsek dáva body. Poradie výsekov sa nesmie
+  // zmeniť, klient má osem popisov v SPIN_SHORT (client-dashboard.html).
+  {key:'p3',     label:'+3 body', points:3},
   {key:'p10',label:'+10 bodov',points:10},
 ];
 const SPIN_MILESTONES=[
@@ -25298,7 +25385,7 @@ app.post('/api/spin', auth, async(req,res)=>{
       const rT=Math.random()*100;
       let pT;
       if(rT<1) pT=SPIN_SEGMENTS.find(s=>s.key==='tanita');
-      else if(rT<9) pT=SPIN_SEGMENTS.find(s=>s.key==='online1');
+      else if(rT<9) pT=SPIN_SEGMENTS.find(s=>s.key==='p3');
       else if(rT<45) pT=SPIN_SEGMENTS.find(s=>s.key==='p1');
       else if(rT<72) pT=SPIN_SEGMENTS.find(s=>s.key==='p2');
       else if(rT<91) pT=SPIN_SEGMENTS.find(s=>s.key==='p5');
@@ -25313,15 +25400,12 @@ app.post('/api/spin', auth, async(req,res)=>{
     let pick;
     const r=Math.random()*100;
     if(r<1 && !(await q.one(db.settings,{key:'spin_tanita_'+month}))) pick=SPIN_SEGMENTS.find(s=>s.key==='tanita');
-    else if(r<9) pick=SPIN_SEGMENTS.find(s=>s.key==='online1'); // promo online programu — nestojí nič
+    else if(r<9) pick=SPIN_SEGMENTS.find(s=>s.key==='p3'); // bývalý online kupón — teraz body
     else if(r<45) pick=SPIN_SEGMENTS.find(s=>s.key==='p1');
     else if(r<72) pick=SPIN_SEGMENTS.find(s=>s.key==='p2');
     else if(r<91) pick=SPIN_SEGMENTS.find(s=>s.key==='p5');
     else pick=SPIN_SEGMENTS.find(s=>s.key==='p10');
-    if(pick.key==='online1'){
-      await q.update(db.users,{_id:u._id},{$set:{online_passes:(u.online_passes||0)+1}});
-      await q.insert(db.notifications,{user_id:u._id,type:'spin_prize',title:'💻 Vyhrala si online hodinu zdarma!',body:'Prihlás sa na najbližšiu Online Zumbu na dashboarde — vstup máš zadarmo. 🎉',read:false,created_at:nowISO()}).catch(()=>{});
-    }
+    // (výsek s online hodinou zrušený 9. 12. 2026 — na jeho mieste sú +3 body)
     if(pick.key==='tanita'){
       await q.insert(db.settings,{key:'spin_tanita_'+month, value:{user_id:u._id,name:u.name}, at:nowISO()});
       const admins=await q.find(db.users,{is_admin:true});

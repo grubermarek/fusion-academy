@@ -72,6 +72,13 @@ body{background:var(--dark-1);color:var(--cream);font-family:'Manrope',system-ui
     <h1 data-i18n-html="onl.title">Online <span>Fitness & Tanec</span></h1>
     <p style="color:rgba(255,255,255,.6);margin:.5rem 0 1.5rem"><span data-i18n="onl.sub">Cvičte odkiaľkoľvek · Live stream · Záznamy hodín</span> <span id="langSw"></span></p>
     <div id="membershipStatus"></div>
+    <!-- Živé online vysielania zrušené 9. 12. 2026 (Marek). Hovoríme to na rovinu
+         hneď v hlavičke; záznamy odvysielaných hodín tu ostávajú a fungujú ďalej.
+         Bez data-i18n úmyselne — oznam má platiť vo všetkých jazykoch rovnako. -->
+    <div style="background:rgba(224,86,86,.12);border:1px solid rgba(224,86,86,.4);border-radius:14px;padding:14px 16px;text-align:left;max-width:620px;margin:0 auto">
+      <div style="color:#ff9e9e;font-weight:800;margin-bottom:5px">Živé online vysielania teraz nerobíme</div>
+      <div style="color:rgba(255,255,255,.72);font-size:.9rem;line-height:1.5">Tancujeme s vami naživo v Detve, Zvolene, Banskej Bystrici, Brezne a Korytárkach — rozvrh máš v appke. Záznamy odvysielaných hodín tu ostávajú, pustiť si ich môžeš kedykoľvek.<br><span style="color:rgba(255,255,255,.5);font-size:.84rem">We are not running live online classes at the moment. Past recordings stay available.</span></div>
+    </div>
   </div>
 </section>
 
@@ -99,8 +106,8 @@ body{background:var(--dark-1);color:var(--cream);font-family:'Manrope',system-ui
   <!-- Bez online členstva: ukážky + cesta do obchodu (cenník je v /obchod, tu sa nepredáva) -->
   <div id="noAccess" class="access-section text-center" style="display:none">
     <div style="font-size:2.4rem;margin-bottom:.6rem">🔒</div>
-    <h3 style="color:var(--cream);font-weight:800">Živé prenosy a celé záznamy sú súčasťou Silver, Gold a Online členstva</h3>
-    <p style="color:var(--text-muted);margin-bottom:1rem">Z každého záznamu si môžeš pozrieť <b style="color:var(--cream)">3-minútovú ukážku</b> zadarmo. Celé hodiny a živé vysielanie odomkneš v obchode.</p>
+    <h3 style="color:var(--cream);font-weight:800">Celé záznamy hodín sú súčasťou Silver a Gold členstva</h3>
+    <p style="color:var(--text-muted);margin-bottom:1rem">Z každého záznamu si môžeš pozrieť <b style="color:var(--cream)">3-minútovú ukážku</b> zadarmo. Celé hodiny odomkneš v obchode.</p>
     <a href="/obchod" class="btn-stream" style="padding:.7rem 1.6rem;font-size:.95rem">🔓 Odomknúť v obchode</a>
   </div>
 </div>
