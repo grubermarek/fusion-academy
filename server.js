@@ -10072,6 +10072,16 @@ app.put('/api/admin/users/:id/sponsor', adminAuth, async(req,res)=>{
     res.json({ok:true});
   } catch(e){ res.status(500).json({error:e.message}); }
 });
+// Peňaženka klientky na čítanie. Zapisovať sa dala (PUT nižšie), ale prečítať
+// nie — pri vracaní kupónov za online hodiny (9. 12. 2026) nebolo ako overiť,
+// že sa naozaj pripísali.
+app.get('/api/admin/users/:id/wallet', adminAuth, async(req,res)=>{
+  const u=await q.one(db.users,{_id:req.params.id});
+  if(!u) return res.status(404).json({error:'Nenájdený'});
+  res.json({ name:u.name, visit_count:u.visit_count||0, no_show_count:u.no_show_count||0,
+    single_entries:+(u.single_entries||0), free_credits:+(u.free_credits||0),
+    online_passes:+(u.online_passes||0), referral_credit:+(u.referral_credit||0) });
+});
 app.put('/api/admin/users/:id/awards', adminAuth, async(req,res)=>{
   const u=await q.one(db.users,{_id:req.params.id}); if(!u) return res.status(404).json({error:'Nenájdený'});
   const set={};
