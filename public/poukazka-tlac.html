@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Darčeková poukážka na tlač – Fusion Academy</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="/logo-mark.png">
+<style>
+:root{--gold:#9a7b1f;--ink:#1a1710;--muted:#6b6354}
+*{box-sizing:border-box}
+body{background:#efeae0;color:var(--ink);font-family:'Inter',system-ui,-apple-system,sans-serif;margin:0;
+  padding:20px 14px 60px;line-height:1.55}
+.wrap{max-width:720px;margin:0 auto}
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.tools button,.tools a{background:var(--ink);color:#fff;border:none;border-radius:10px;padding:13px 18px;font:inherit;
+  font-weight:700;cursor:pointer;text-decoration:none;min-height:48px;display:flex;align-items:center}
+.tools a{background:none;color:var(--ink);border:1px solid rgba(26,23,16,.25)}
+.note{color:var(--muted);font-size:.88rem;margin-bottom:16px}
+
+.cert{background:#fffdf7;border:2px solid var(--gold);border-radius:6px;padding:34px 30px;position:relative;
+  box-shadow:0 10px 30px rgba(0,0,0,.08)}
+.cert::before{content:'';position:absolute;inset:10px;border:1px solid rgba(154,123,31,.4);border-radius:3px;pointer-events:none}
+.brand{text-align:center;font-weight:800;letter-spacing:.22em;font-size:.82rem;color:var(--gold);text-transform:uppercase}
+.cert h1{text-align:center;font-size:2rem;margin:14px 0 4px;letter-spacing:-.01em}
+.cert .sub{text-align:center;color:var(--muted);font-size:.95rem;margin:0 0 22px}
+.val{text-align:center;margin:24px 0 18px}
+.val .n{font-size:3.4rem;font-weight:900;line-height:1;color:var(--gold)}
+.val .t{font-size:1.05rem;font-weight:700;margin-top:4px}
+.val .p{color:var(--muted);font-size:.92rem;margin-top:6px}
+.riadky{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:22px 0 10px}
+@media(max-width:520px){.riadky{grid-template-columns:1fr}}
+.riadky div{border-top:1px solid rgba(26,23,16,.15);padding-top:8px}
+.riadky span{display:block;color:var(--muted);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;font-weight:700}
+.riadky b{font-size:1.02rem}
+.kod{text-align:center;border:2px dashed var(--gold);border-radius:8px;padding:14px;margin:18px 0 6px;background:#fffbee}
+.kod span{display:block;color:var(--muted);font-size:.72rem;letter-spacing:.12em;font-weight:700}
+.kod b{display:block;font-family:ui-monospace,'Courier New',monospace;font-size:1.7rem;letter-spacing:4px;margin-top:4px}
+.venovanie{font-style:italic;text-align:center;color:#3a3427;margin:16px 6px 0;white-space:pre-wrap}
+.ako{color:var(--muted);font-size:.84rem;line-height:1.7;margin-top:22px;border-top:1px solid rgba(26,23,16,.15);padding-top:14px}
+.state{text-align:center;color:var(--muted);padding:40px 0}
+@media print{
+  body{background:#fff;padding:0}
+  .tools,.note{display:none}
+  .cert{box-shadow:none;border-radius:0;page-break-inside:avoid}
+  @page{margin:12mm}
+}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><p class="state">Načítavam poukážku…</p></div>
+<script>
+const KOD = new URLSearchParams(location.search).get('kod') || '';
+const esc = s => String(s??'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const den = d => d ? new Date(d).toLocaleDateString('sk-SK',{day:'numeric',month:'long',year:'numeric'}) : '';
+
+(async () => {
+  if(!KOD) return zle('Chýba kód poukážky.');
+  let d = null;
+  try{ const r = await fetch('/api/poukazka/stav/' + encodeURIComponent(KOD)); d = await r.json(); if(!r.ok) throw new Error(d.error||''); }
+  catch(e){ return zle('Poukážku sa nepodarilo načítať.'); }
+  if(d.status === 'pending') return zle('Táto poukážka ešte nie je zaplatená.');
+  if(d.status === 'cancelled') return zle('Táto poukážka bola zrušená.');
+
+  document.getElementById('app').innerHTML = `
+    <div class="tools">
+      <button type="button" onclick="window.print()">Vytlačiť / uložiť ako PDF</button>
+      <a href="/poukazka/hotovo?kod=${encodeURIComponent(d.kod)}">← Späť na detail</a>
+    </div>
+    <p class="note">Tip: v okne tlače vyber „Grafika na pozadí", nech sa vytlačí aj zlatý rám. Stačí obyčajný papier A4.</p>
+    <div class="cert">
+      <p class="brand">Fusion Academy · tanečná škola</p>
+      <h1>Darčeková poukážka</h1>
+      <p class="sub">na hodiny zumby</p>
+      <div class="val">
+        <div class="n">${d.entries}</div>
+        <div class="t">vstupov na zumbu</div>
+        <div class="p">hodnota ${(+d.amount).toFixed(2).replace('.',',')} €</div>
+      </div>
+      ${d.message ? `<p class="venovanie">„${esc(d.message)}"</p>` : ''}
+      <div class="riadky">
+        <div><span>Pre</span><b>${esc(d.recipient_name) || '—'}</b></div>
+        <div><span>Od</span><b>${esc(d.buyer_name) || '—'}</b></div>
+        <div><span>Uplatniť do</span><b>${den(d.expires_at)}</b></div>
+        <div><span>Po uplatnení platia vstupy</span><b>${d.platnost_po_uplatneni_dni} dní</b></div>
+      </div>
+      <div class="kod"><span>KÓD POUKÁŽKY</span><b>${esc(d.kod)}</b></div>
+      ${d.used ? `<p class="venovanie" style="color:#a33">Pozor: táto poukážka už bola uplatnená ${den(d.used_at)}.</p>` : ''}
+      <p class="ako"><b>Ako ju uplatniť:</b> otvor <b>${location.host}/uplatnit</b>, prihlás sa alebo si vytvor účet
+        (stačí meno, e-mail a heslo) a zadaj kód — vstupy sa pripíšu hneď. Platia na bežné hodiny zumby v Detve, Zvolene,
+        Banskej Bystrici, Brezne a Korytárkach. Otázky radi zodpovieme na 0904 31 51 51.</p>
+    </div>`;
+})();
+function zle(t){ document.getElementById('app').innerHTML = `<p class="state">${t}</p>
+  <p class="state"><a href="/poukazka">← Späť na poukážku</a></p>`; }
+</script>
+</body>
+</html>

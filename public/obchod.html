@@ -274,6 +274,10 @@ function renderVstupy(){
     <div class="pcard hl"><div class="top"><h3>${FA_T('shop.pass10_h')}</h3><span class="price">${eur(PLANS.permanentka10.price)}</span></div>
       <p>${FA_T('shop.pass10_d')}</p>
       <button class="buy" onclick="openPlan('permanentka10')">${FA_T('shop.pass10_buy')}</button></div>
+    <div class="pcard"><div class="top"><h3>🎁 Darčeková poukážka</h3><span class="price">${eur(PLANS.permanentka10.price)}</span></div>
+      <p>10 vstupov ako darček — príde e-mailom ešte v deň objednania. Stačí meno a e-mail obdarovanej.</p>
+      <button class="buy" onclick="location.href='/poukazka'">Darovať poukážku</button>
+      <button class="howto" onclick="location.href='/uplatnit'">Mám kód — uplatniť poukážku</button></div>
     <button class="howto" onclick="howTo('entries')">${FA_T('shop.howto_entries')}</button>`;
 }
 /* ── SÚKROMNÉ HODINY — existujúci booking systém (/api/private/*) ── */

@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Darčeková poukážka – Fusion Academy</title>
+<meta name="description" content="Darčeková poukážka na 10 vstupov na zumbu za 80 €. Príde e-mailom ešte v deň objednania — stačí meno a e-mail obdarovanej.">
+<link rel="icon" type="image/png" href="/logo-mark.png">
+<meta property="og:title" content="Darček, ktorý rozhýbe — 10 vstupov na zumbu">
+<meta property="og:description" content="Darčeková poukážka Fusion Academy za 80 €. Doručenie e-mailom ešte v deň objednania.">
+<meta property="og:type" content="website">
+<style>
+:root{--gold:#C9A84C;--gold-lt:#E7C878;--cream:#EAE3D5;--muted:#9d9788;--card:#1a1712;--line:#2e2a20;--ok:#8bc34a;--err:#ff8a80}
+*{box-sizing:border-box}
+body{background:#12100a;color:var(--cream);font-family:'Inter',system-ui,-apple-system,sans-serif;margin:0;
+  min-height:100dvh;padding-top:52px;padding-bottom:110px;line-height:1.6}
+.topbar{position:fixed;top:0;left:0;right:0;z-index:30;background:rgba(12,10,6,.96);backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--line);height:52px;display:flex;align-items:center;padding:0 6px;gap:8px}
+.topbar a,.topbar button{background:none;border:none;color:var(--cream);font:inherit;font-size:.95rem;font-weight:700;
+  cursor:pointer;padding:12px 10px;text-decoration:none;display:flex;align-items:center;gap:6px;min-height:44px}
+.topbar .ttl{color:var(--muted);font-size:.85rem;margin-left:auto;padding-right:10px;font-weight:600}
+.wrap{max-width:620px;margin:0 auto;padding:16px}
+a{color:var(--gold)}
+h1{font-size:1.75rem;margin:14px 0 8px;line-height:1.2;color:#fff;letter-spacing:-.01em}
+h2{font-size:1.15rem;margin:0 0 10px;color:#fff}
+.kicker{color:var(--gold);font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.lead{color:#ddd6c6;font-size:1.02rem;margin:0 0 4px}
+
+/* vianočná karta poukážky */
+.hero{position:relative;overflow:hidden;border:1px solid rgba(201,168,76,.55);border-radius:18px;
+  padding:22px 20px;margin:16px 0 18px;text-align:center;
+  background:radial-gradient(120% 100% at 50% 0%,#2a2113 0%,#171309 70%)}
+.hero::after{content:'';position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(100deg,transparent 35%,rgba(255,235,180,.10) 50%,transparent 65%);
+  background-size:220% auto;animation:sweep 5s linear infinite}
+@keyframes sweep{to{background-position:-220% center}}
+@media (prefers-reduced-motion:reduce){.hero::after{animation:none}}
+.hero .vals{font-size:2.4rem;font-weight:900;color:#fff;line-height:1.05;margin:6px 0 2px}
+.hero .vals small{display:block;font-size:.95rem;font-weight:700;color:var(--gold-lt);letter-spacing:.04em;margin-top:6px}
+.hero .cena{display:inline-block;margin-top:12px;background:rgba(201,168,76,.15);border:1px solid rgba(201,168,76,.45);
+  color:var(--gold-lt);border-radius:999px;padding:7px 16px;font-weight:800;font-size:1.05rem}
+.hero .pod{color:#b9b2a2;font-size:.85rem;margin-top:10px}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0}
+.card.hl{border-color:rgba(201,168,76,.5)}
+ul.inc{list-style:none;padding:0;margin:0}
+ul.inc li{padding:7px 0 7px 26px;position:relative;font-size:.96rem;color:#ddd6c6}
+ul.inc li::before{content:'✓';position:absolute;left:0;top:7px;color:var(--gold);font-weight:900}
+ul.inc li b{color:#fff}
+
+.steps{counter-reset:k;list-style:none;padding:0;margin:0}
+.steps li{counter-increment:k;position:relative;padding:8px 0 8px 40px;color:#ddd6c6;font-size:.95rem}
+.steps li::before{content:counter(k);position:absolute;left:0;top:7px;width:26px;height:26px;border-radius:50%;
+  background:rgba(201,168,76,.16);border:1px solid rgba(201,168,76,.45);color:var(--gold-lt);
+  font-weight:800;font-size:.85rem;display:flex;align-items:center;justify-content:center}
+
+label{display:block;font-size:.88rem;color:#cfc7b6;font-weight:700;margin:16px 0 0}
+label .opt{color:var(--muted);font-weight:600}
+input,textarea{width:100%;margin-top:6px;padding:13px 14px;background:#0f0d08;border:1px solid var(--line);
+  border-radius:10px;color:#fff;font-family:inherit;font-size:1rem;min-height:48px}
+textarea{min-height:92px;resize:vertical}
+input:focus,textarea:focus{outline:2px solid var(--gold);outline-offset:1px;border-color:var(--gold)}
+input[aria-invalid="true"]{border-color:var(--err)}
+.hint{color:var(--muted);font-size:.82rem;margin-top:6px;line-height:1.55}
+fieldset{border:none;padding:0;margin:16px 0 0}
+legend{font-size:.88rem;color:#cfc7b6;font-weight:700;padding:0}
+.radio{display:flex;gap:12px;align-items:flex-start;margin-top:10px;padding:12px 14px;border:1px solid var(--line);
+  border-radius:12px;cursor:pointer;background:#0f0d08;min-height:48px}
+.radio input{width:22px;height:22px;min-height:22px;margin:2px 0 0;flex:0 0 auto;accent-color:var(--gold)}
+.radio b{color:#fff;display:block;font-size:.95rem}
+.radio span{color:var(--muted);font-size:.84rem}
+.radio:has(input:checked){border-color:var(--gold);background:#17130b}
+
+.bar{position:fixed;left:0;right:0;bottom:0;background:rgba(12,10,6,.97);border-top:1px solid var(--line);
+  padding:12px 16px calc(12px + env(safe-area-inset-bottom));backdrop-filter:blur(8px);z-index:20}
+.bar .in{max-width:620px;margin:0 auto;display:flex;align-items:center;gap:12px}
+.bar .tot{font-size:1.15rem;font-weight:800;white-space:nowrap}
+.bar .tot small{display:block;color:var(--muted);font-size:.72rem;font-weight:600}
+.btn{background:linear-gradient(135deg,#e0be5c,#b8912f);color:#191408;border:none;border-radius:12px;
+  padding:15px 20px;font-weight:800;font-size:1rem;cursor:pointer;flex:1;min-height:52px;font-family:inherit;
+  transition:transform .15s ease,opacity .15s ease}
+.btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+@media (prefers-reduced-motion:reduce){.btn{transition:none}}
+.msg{margin-top:12px;font-weight:700;font-size:.92rem;min-height:1.2em}
+.msg.err{color:var(--err)}
+.trust{color:var(--muted);font-size:.8rem;text-align:center;margin-top:14px;line-height:1.7}
+details{border-top:1px solid var(--line);padding:12px 0}
+details summary{cursor:pointer;font-weight:700;color:#fff;font-size:.95rem;padding:6px 0;min-height:44px;
+  display:flex;align-items:center}
+details p{color:#ccc5b5;font-size:.92rem;margin:4px 0 0}
+.fin{color:var(--muted);font-size:.78rem;text-align:center;margin:22px 0 8px;line-height:1.7}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a href="/obchod" id="back">← Späť</a>
+  <span class="ttl">Darčeková poukážka</span>
+</div>
+
+<div class="wrap">
+  <p class="kicker">Vianočný darček na poslednú chvíľu</p>
+  <h1>Daruj tanec. Poukážka príde e-mailom ešte dnes.</h1>
+  <p class="lead">Žiadne behanie po obchodoch a žiadne čakanie na kuriéra. Vyplníš meno a e-mail obdarovanej, zaplatíš kartou a poukážka jej príde do pár minút.</p>
+
+  <div class="hero">
+    <p class="kicker" style="color:var(--gold-lt)">Darčeková poukážka</p>
+    <div class="vals">10 vstupov<small>na hodiny zumby vo Fusion Academy</small></div>
+    <div class="cena">80 €</div>
+    <p class="pod">Platnosť na uplatnenie 12 mesiacov · doručenie e-mailom</p>
+  </div>
+
+  <div class="card hl">
+    <h2>Čo poukážka obsahuje</h2>
+    <ul class="inc">
+      <li><b>10 vstupov</b> na bežné hodiny zumby — Detva, Zvolen, Banská Bystrica, Brezno a Korytárky</li>
+      <li><b>Doručenie e-mailom ešte v deň objednania</b> — aj na Štedrý deň</li>
+      <li>Stačí <b>meno a e-mail obdarovanej</b>, nič iné o nej vedieť nemusíš</li>
+      <li>Môžeš pridať <b>vlastné venovanie</b> — príde jej priamo v darčekovom e-maile</li>
+      <li>Poukážku si vieš aj <b>vytlačiť</b> a dať ju osobne pod stromček</li>
+      <li>Na uplatnenie má <b>12 mesiacov</b>, po uplatnení 90 dní na vyčerpanie vstupov</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Ako to funguje</h2>
+    <ol class="steps">
+      <li>Vyplníš formulár a zaplatíš kartou, Apple Pay alebo Google Pay.</li>
+      <li>Obdarovanej hneď príde e-mail s kódom poukážky, tebe potvrdenie a doklad.</li>
+      <li>Zadá kód v aplikácii a na konto sa jej pripíše 10 vstupov. Potom sa už len prihlasuje na hodiny.</li>
+    </ol>
+  </div>
+
+  <form class="card" id="f" novalidate>
+    <h2>Komu darujeme?</h2>
+    <label for="rname">Meno obdarovanej</label>
+    <input id="rname" name="rname" type="text" autocomplete="off" maxlength="120" placeholder="napríklad Janka Nováková" required>
+
+    <fieldset>
+      <legend>Kam poukážku poslať</legend>
+      <label class="radio" for="d1">
+        <input type="radio" id="d1" name="delivery" value="recipient" checked>
+        <span><b>Priamo jej</b><span>Príde jej e-mail s darčekom a tvojím venovaním.</span></span>
+      </label>
+      <label class="radio" for="d2">
+        <input type="radio" id="d2" name="delivery" value="buyer">
+        <span><b>Mne — darujem ju osobne</b><span>Poukážku dostaneš ty a môžeš si ju vytlačiť.</span></span>
+      </label>
+    </fieldset>
+
+    <div id="remailBox">
+      <label for="remail">E-mail obdarovanej</label>
+      <input id="remail" name="remail" type="email" inputmode="email" autocomplete="off" maxlength="120" placeholder="jej@email.sk">
+      <p class="hint">Skontroluj si ho, prosím — darček naň posielame hneď po zaplatení.</p>
+    </div>
+
+    <label for="msg">Venovanie <span class="opt">(nepovinné)</span></label>
+    <textarea id="msg" name="msg" maxlength="600" placeholder="Veselé Vianoce! Nech sa ti tancuje. 💛"></textarea>
+
+    <h2 style="margin-top:24px">Tvoje údaje</h2>
+    <label for="bname">Tvoje meno</label>
+    <input id="bname" name="bname" type="text" autocomplete="name" maxlength="120" placeholder="Meno a priezvisko" required>
+    <label for="bemail">Tvoj e-mail</label>
+    <input id="bemail" name="bemail" type="email" inputmode="email" autocomplete="email" maxlength="120" placeholder="tvoj@email.sk" required>
+    <p class="hint">Pošleme naň potvrdenie, doklad o platbe a pre istotu aj kód poukážky.</p>
+
+    <p class="msg" id="msgBox" role="alert" aria-live="polite"></p>
+  </form>
+
+  <div class="card">
+    <h2>Časté otázky</h2>
+    <details><summary>Dokedy musí poukážku uplatniť?</summary>
+      <p>Kód je platný 12 mesiacov od kúpy. Keď ho uplatní, pripíše sa jej 10 vstupov a tie má na vyčerpanie 90 dní.</p></details>
+    <details><summary>Čo ak nikdy netancovala?</summary>
+      <p>To vôbec nevadí — na hodiny chodia aj úplné začiatočníčky a trénerka všetko ukazuje. Tancuje sa vlastným tempom a nikto nikoho neskúša.</p></details>
+    <details><summary>Čo ak u nás už členstvo má?</summary>
+      <p>Vstupy jej na konte pokojne počkajú a využije ich, keď sa jej členstvo skončí alebo si príde zacvičiť navyše.</p></details>
+    <details><summary>Potrebuje aplikáciu alebo účet?</summary>
+      <p>Účet si vytvorí za minútu priamo pri uplatnení kódu — stačí meno, e-mail a heslo. Hodiny si potom rezervuje v aplikácii alebo na webe.</p></details>
+    <details><summary>Dá sa poukážka vytlačiť?</summary>
+      <p>Áno. Po zaplatení dostaneš odkaz na verziu na tlač — stačí vytlačiť a dať do obálky.</p></details>
+    <details><summary>Môžem kúpiť viac poukážok?</summary>
+      <p>Áno, každú objednáš zvlášť — každá má vlastný kód aj vlastné venovanie.</p></details>
+  </div>
+
+  <p class="trust">Platba prebieha cez zabezpečenú bránu Stripe · karta, Apple Pay aj Google Pay<br>
+    Doklad ti príde e-mailom · Otázky radi zodpovieme na <a href="tel:+421904315151">0904 31 51 51</a></p>
+  <p class="fin">Máš kód a chceš si ho uplatniť? <a href="/uplatnit">Uplatniť poukážku →</a><br>
+    Fusion Academy · tanečná škola Detva</p>
+</div>
+
+<div class="bar"><div class="in">
+  <div class="tot">80 €<small>10 vstupov</small></div>
+  <button class="btn" id="go" type="submit" form="f">Zaplatiť a poslať darček</button>
+</div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const msgBox = $('#msgBox');
+// Späť: z appky na Obchod, z reklamy / mailu na hlavnú stránku
+if(document.referrer && !/fusionacademy|localhost/.test(document.referrer)) $('#back').setAttribute('href','/');
+if(new URLSearchParams(location.search).get('zrusene')) ukaz('Platba bola zrušená — poukážku sme neposlali a nič sa ti nestrhlo.');
+
+function ukaz(t, chyba){ msgBox.textContent = t || ''; msgBox.className = 'msg' + (chyba ? ' err' : ''); }
+function prepniDorucenie(){
+  const jej = $('#d1').checked;
+  $('#remailBox').style.display = jej ? '' : 'none';
+  $('#remail').required = jej;
+}
+document.querySelectorAll('input[name="delivery"]').forEach(r => r.addEventListener('change', prepniDorucenie));
+prepniDorucenie();
+
+// Kontrola až keď pole opustí — nie pri každom písmene
+['bemail','remail'].forEach(id => $('#'+id).addEventListener('blur', e => {
+  const v = e.target.value.trim();
+  e.target.setAttribute('aria-invalid', v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) ? 'true' : 'false');
+}));
+
+$('#f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('#go');
+  const body = {
+    buyer_name: $('#bname').value.trim(),
+    buyer_email: $('#bemail').value.trim(),
+    recipient_name: $('#rname').value.trim(),
+    recipient_email: $('#remail').value.trim(),
+    delivery: $('#d1').checked ? 'recipient' : 'buyer',
+    message: $('#msg').value.trim(),
+    source: 'web'
+  };
+  if(!body.recipient_name) return chybaPola('#rname', 'Zadaj meno obdarovanej.');
+  if(body.delivery === 'recipient' && !body.recipient_email) return chybaPola('#remail', 'Zadaj e-mail obdarovanej — poukážku jej pošleme naň.');
+  if(!body.buyer_name) return chybaPola('#bname', 'Zadaj svoje meno.');
+  if(!body.buyer_email) return chybaPola('#bemail', 'Zadaj svoj e-mail.');
+
+  btn.disabled = true; btn.textContent = 'Pripravujem platbu…'; ukaz('');
+  try{
+    const r = await fetch('/api/poukazka/objednavka', { method:'POST', credentials:'include',
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.url){ throw new Error(d.error || 'Platbu sa nepodarilo založiť. Skús to prosím znova.'); }
+    location.href = d.url;
+  }catch(err){
+    btn.disabled = false; btn.textContent = 'Zaplatiť a poslať darček';
+    $('#f').appendChild(msgBox);          // hláška o platbe patrí na koniec formulára
+    ukaz(err.message, true);
+    msgBox.scrollIntoView({block:'center'});
+  }
+});
+// Hláška musí byť pri poli, ktoré ju spôsobilo — nie na konci formulára,
+// kam klientka pri chybe vôbec nepozerá.
+function chybaPola(sel, text){
+  const el = $(sel);
+  el.setAttribute('aria-invalid','true');
+  el.insertAdjacentElement('afterend', msgBox);
+  ukaz(text, true);
+  el.focus();
+  el.scrollIntoView({block:'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'});
+}
+</script>
+</body>
+</html>

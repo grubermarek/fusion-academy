@@ -18241,6 +18241,9 @@ async function fulfillStripeCheckout(s){
   const jeSkuska = !!s && meta.trial==='1' && ['no_payment_required','paid'].includes(s.payment_status) && s.status!=='expired';
   if(!s || (s.payment_status!=='paid' && !jeSkuska)) return {ok:false, error:'Platba nebola dokončená'};
   if(meta.type==='order') return {ok:false, skip:true}; // e-shop handled separately
+  // Darčeková poukážka má vlastný fulfillment (poukazky.js) — sem nesmie spadnúť,
+  // inak by sa plán permanentka10 z metadát pripísal neexistujúcemu user_id.
+  if(meta.type==='poukazka') return {ok:false, skip:true};
   // Venček: doteraz sa platba zapísala len po návrate na /vencek — kto zavrel okno, ostal neplatič (16. 9.)
   if(meta.type==='vencek'){
     const c=await q.one(db.venceky_classes,{_id:String(meta.class_id||'')});
@@ -18809,6 +18812,9 @@ app.post('/api/stripe/webhook', async(req,res)=>{
       const s = event.data.object;
       if(s.metadata?.type==='event_order' && s.metadata.order_number && s.payment_status==='paid'){
         await EVENTS.fulfillEventOrder(s.metadata.order_number).catch(e=>console.error('Event fulfil:',e.message));
+      } else if(s.metadata?.type==='poukazka' && s.metadata.code && s.payment_status==='paid'){
+        // Darčeková poukážka: mail s kódom musí odísť hneď, nie až keď sa klientka vráti na stránku
+        await POUKAZKY.fulfillPoukazka(s.metadata.code).catch(e=>console.error('Poukážka fulfil:',e.message));
       } else if(s.metadata?.type==='order' && s.metadata.order_number && s.payment_status==='paid'){
         // Tá istá cesta ako admin potvrdenie a verify-order: faktúra + provízia + odznak,
         // zámok v orderPaid zaručí, že sa to pri súbehu s návratom z platby stane raz.
@@ -28506,6 +28512,17 @@ const EVENTS = require('./event-tickets')({
   emailTemplate, mailBudgetOk, mailBudgetStav, vencekMimoKonverzie, mzMesto
 });
 EVENTS.ensureEvent().then(e=>console.log('🎟️  Event pripravený:', e?.name)).catch(e=>console.error('event seed:', e.message));
+// Darčekové poukážky — 10 vstupov na zumbu ako darček (december 2026).
+// Uplatnenie beží cez activateMembership('permanentka10'), žiadny druhý mechanizmus vstupov.
+const POUKAZKY = require('./poukazky')({
+  app, db, q, Datastore, DATA_DIR, auth, adminAuth, rlPublic, nowISO, today, APP_URL,
+  sendMail, createInvoice, stripeApi, STRIPE_SECRET, metaCapi, activateMembership, MEMBERSHIP_PLANS
+});
+app.get('/poukazka',        (req,res)=>res.sendFile(path.join(__dirname,'public','poukazka.html')));
+app.get('/poukazka/hotovo', (req,res)=>res.sendFile(path.join(__dirname,'public','poukazka-hotovo.html')));
+app.get('/poukazka/tlac',   (req,res)=>res.sendFile(path.join(__dirname,'public','poukazka-tlac.html')));
+app.get('/uplatnit',        (req,res)=>res.sendFile(path.join(__dirname,'public','uplatnit.html')));
+app.get('/darcek',          (req,res)=>res.redirect(302,'/poukazka'));
 // Zima v kruhu najbližších — akcia na vrátenie klientok (november 2026).
 // Ochrany mailov si berie z EVENTS, aby existovala jedna jediná kópia.
 const ZIMA_KRUH = require('./zima-kruh')({

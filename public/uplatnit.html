@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Uplatniť poukážku – Fusion Academy</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="/logo-mark.png">
+<style>
+:root{--gold:#C9A84C;--gold-lt:#E7C878;--cream:#EAE3D5;--muted:#9d9788;--card:#1a1712;--line:#2e2a20;--ok:#8bc34a;--err:#ff8a80}
+*{box-sizing:border-box}
+body{background:#12100a;color:var(--cream);font-family:'Inter',system-ui,-apple-system,sans-serif;margin:0;
+  min-height:100dvh;line-height:1.6;padding:24px 16px 60px}
+.wrap{max-width:540px;margin:0 auto}
+a{color:var(--gold)}
+h1{font-size:1.55rem;color:#fff;margin:10px 0 8px;line-height:1.25}
+.kicker{color:var(--gold);font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin:16px 0}
+label{display:block;font-size:.88rem;color:#cfc7b6;font-weight:700;margin-bottom:6px}
+input{width:100%;padding:15px 14px;background:#0f0d08;border:1px solid var(--line);border-radius:10px;color:#fff;
+  font-family:ui-monospace,'Courier New',monospace;font-size:1.25rem;letter-spacing:2px;text-align:center;
+  text-transform:uppercase;min-height:54px}
+input:focus{outline:2px solid var(--gold);outline-offset:1px;border-color:var(--gold)}
+input[aria-invalid="true"]{border-color:var(--err)}
+.btn{background:linear-gradient(135deg,#e0be5c,#b8912f);color:#191408;border:none;border-radius:12px;padding:15px 20px;
+  font-weight:800;font-size:1rem;cursor:pointer;width:100%;min-height:52px;margin-top:14px;font-family:inherit;
+  text-align:center;text-decoration:none;display:block}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn2{display:block;text-align:center;border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:10px;
+  color:var(--cream);text-decoration:none;font-weight:700;min-height:48px}
+.msg{margin-top:12px;font-weight:700;font-size:.94rem;min-height:1.2em}
+.msg.err{color:var(--err)}
+.msg.ok{color:var(--ok)}
+.hint{color:var(--muted);font-size:.84rem;line-height:1.7;margin-top:12px}
+.box{border:1px dashed rgba(201,168,76,.6);border-radius:14px;padding:16px;background:#16120a;margin-bottom:4px}
+.box b{color:#fff}
+.big{font-size:2.6rem;font-weight:900;color:var(--gold-lt);line-height:1;margin:6px 0}
+.state{text-align:center;color:var(--muted);padding:30px 0}
+.pop{font-size:2.6rem;text-align:center;margin:4px 0 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="kicker">Darčeková poukážka</p>
+  <h1 id="h1">Uplatniť poukážku</h1>
+  <div id="app"><p class="state">Načítavam…</p></div>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s??'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const den = d => d ? new Date(d).toLocaleDateString('sk-SK',{day:'numeric',month:'long',year:'numeric'}) : '';
+const KOD0 = (new URLSearchParams(location.search).get('kod') || '').toUpperCase();
+let ME = null;
+
+const api = (p, o) => fetch(p, {credentials:'include', ...(o||{}), headers:{'Content-Type':'application/json', ...((o&&o.headers)||{})}})
+  .then(r => r.json().then(d => ({status:r.status, ...d})).catch(()=>({status:r.status})));
+
+async function boot(){
+  try{ const me = await api('/api/me'); ME = me && me.id ? me : null; }catch(e){ ME = null; }
+  formular();
+  if(KOD0){ $('#kod').value = KOD0; over(); }
+}
+
+function formular(){
+  $('#app').innerHTML = `
+    <div class="card">
+      <label for="kod">Kód z e-mailu</label>
+      <input id="kod" inputmode="latin" autocapitalize="characters" autocomplete="off" spellcheck="false"
+             maxlength="14" placeholder="FA-XXXX-XXXX" aria-describedby="kodHint">
+      <p class="hint" id="kodHint">Prepíš ho presne tak, ako je v maili. Na pomlčkách ani veľkých písmenách nezáleží.</p>
+      <p class="msg" id="msg" role="alert" aria-live="polite"></p>
+      <div id="detail"></div>
+      <button class="btn" id="go" type="button">Overiť kód</button>
+      ${ME ? '' : '<p class="hint">Vstupy sa pripisujú na účet, takže sa budeš musieť prihlásiť alebo si vytvoriť účet — trvá to minútu.</p>'}
+    </div>
+    <p style="text-align:center"><a href="/poukazka">Chceš darovať poukážku niekomu inému? →</a></p>`;
+  $('#go').addEventListener('click', () => {
+    const stav = $('#go').dataset.stav;
+    if(stav === 'uplatnit') return uplatni();
+    if(stav === 'login')    return naLogin();
+    over();
+  });
+  $('#kod').addEventListener('input', () => { $('#msg').textContent=''; $('#detail').innerHTML='';
+    $('#go').textContent='Overiť kód'; delete $('#go').dataset.stav; $('#kod').setAttribute('aria-invalid','false'); });
+  $('#kod').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); $('#go').click(); } });
+}
+
+function hlaska(t, typ){ const m = $('#msg'); m.textContent = t || ''; m.className = 'msg' + (typ ? ' ' + typ : ''); }
+
+async function over(){
+  const kod = $('#kod').value.trim();
+  if(!kod) return hlaska('Zadaj kód z e-mailu.', 'err');
+  $('#go').disabled = true; hlaska('Overujem…');
+  const d = await api('/api/poukazka/overit/' + encodeURIComponent(kod));
+  $('#go').disabled = false;
+  if(!d || d.status >= 500) return hlaska('Kód sa nepodarilo overiť. Skús to prosím znova.', 'err');
+  if(!d.platna){
+    $('#kod').setAttribute('aria-invalid','true');
+    return hlaska(d.text || 'Tento kód sa uplatniť nedá.', 'err');
+  }
+  hlaska('Kód je platný. 🎁', 'ok');
+  $('#detail').innerHTML = `
+    <div class="box" style="margin-top:12px;text-align:center">
+      <div class="big">${d.entries}</div>
+      <div style="color:#fff;font-weight:700">vstupov na zumbu</div>
+      ${d.od ? `<div style="color:var(--muted);font-size:.88rem;margin-top:6px">darček od: <b>${esc(d.od)}</b></div>` : ''}
+      ${d.message ? `<div style="color:#e8e2d4;font-size:.92rem;margin-top:10px;white-space:pre-wrap;font-style:italic">„${esc(d.message)}"</div>` : ''}
+    </div>
+    <p class="hint">Po uplatnení máš na vyčerpanie vstupov ${d.platnost_po_uplatneni_dni} dní. Platia na bežné hodiny zumby
+      v Detve, Zvolene, Banskej Bystrici, Brezne a Korytárkach.</p>`;
+  if(!ME){
+    $('#go').dataset.stav = 'login';
+    $('#go').dataset.kod = d.kod;
+    $('#go').textContent = 'Prihlásiť sa a pripísať vstupy';
+    return;
+  }
+  $('#go').dataset.stav = 'uplatnit';
+  $('#go').textContent = 'Pripísať ' + d.entries + ' vstupov na moje konto';
+}
+
+// Po prihlásení / registrácii sa appka vráti presne sem aj s kódom (index.html → faPoPrihlaseni)
+function naLogin(){
+  const url = '/uplatnit?kod=' + encodeURIComponent($('#go').dataset.kod || $('#kod').value.trim());
+  try{ localStorage.setItem('fa_po_prihlaseni', JSON.stringify({url, at:Date.now()})); }catch(e){}
+  location.href = '/?next=' + encodeURIComponent(url);
+}
+
+async function uplatni(){
+  const kod = $('#kod').value.trim();
+  $('#go').disabled = true; $('#go').textContent = 'Pripisujem…'; hlaska('');
+  const d = await api('/api/poukazka/uplatnit', {method:'POST', body: JSON.stringify({kod})});
+  if(!d || d.status !== 200 || !d.ok){
+    $('#go').disabled = false; $('#go').textContent = 'Skúsiť znova';
+    return hlaska((d && d.error) || 'Vstupy sa nepodarilo pripísať. Skús to o chvíľu znova.', 'err');
+  }
+  document.getElementById('h1').textContent = 'Hotovo!';
+  $('#app').innerHTML = `
+    <div class="card" style="text-align:center">
+      <p class="pop">🎉</p>
+      <div class="big">+${d.entries}</div>
+      <p style="color:#fff;font-weight:700;margin:0">vstupov máš na konte</p>
+      <p class="hint">Celkovo máš teraz <b style="color:#fff">${d.zostatok}</b> ${d.zostatok === 1 ? 'vstup' : (d.zostatok < 5 ? 'vstupy' : 'vstupov')}
+        a na ich vyčerpanie ${d.platnost_dni} dní.</p>
+      ${d.od ? `<p class="hint" style="margin-top:4px">Darček od: <b style="color:#fff">${esc(d.od)}</b> 💛</p>` : ''}
+      <a class="btn" href="/schedule">Vybrať si hodinu z rozvrhu</a>
+      <a class="btn2" href="/client-dashboard">Moje konto</a>
+    </div>`;
+}
+boot();
+</script>
+</body>
+</html>

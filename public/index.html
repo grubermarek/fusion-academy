@@ -1031,10 +1031,12 @@ function fmtDMY(d){
 })();
 function faPoPrihlaseni(def){
   // Venček: odkaz na pripojenie rodiča/dieťaťa otvorený bez prihlásenia — po prihlásení späť naň (16. 9.)
+  // Darčeková poukážka: obdarovaná príde z mailu na /uplatnit?kod=…, účet si vytvorí až tu —
+  // bez návratu na kód by po registrácii skončila na dashboarde a kód by musela hľadať v maili (12/2026).
   try{
     const po=JSON.parse(localStorage.getItem('fa_po_prihlaseni')||'null');
     localStorage.removeItem('fa_po_prihlaseni');
-    if(po && typeof po.url==='string' && /^\/vencek(\?|$)/.test(po.url) && Date.now()-(+po.at||0) < 3600*1000) return po.url;
+    if(po && typeof po.url==='string' && /^\/(vencek|uplatnit)(\?|$)/.test(po.url) && Date.now()-(+po.at||0) < 3600*1000) return po.url;
   }catch(e){}
   try{
     const raw=localStorage.getItem('fa_buy_intent');
