@@ -379,6 +379,39 @@
 <!-- Main dashboard -->
 <div class="container" id="dashMain" style="display:none">
 
+
+  <style>
+  #faStart{color:var(--text,#eee);margin-bottom:20px}
+  #faStart .fastrow{display:flex;gap:7px;flex-wrap:wrap;margin:8px 0}
+  #faStart .fastrow>*{flex:1 1 74px;min-width:0;text-align:center;padding:11px 3px;color:var(--gold,#ffd78c);border:1px solid #c9a84c66;border-radius:14px;background:#c9a84c0d;text-decoration:none;font:700 .93rem/1.35 inherit;min-height:46px;cursor:pointer;overflow-wrap:anywhere}
+  #faStart button{color:inherit;font:inherit;cursor:pointer}
+  #faStart .fastrow>*{font-family:inherit;font-size:.94rem;font-weight:700}
+  #faStart .fastrow i{display:block;font-size:1.24rem;margin-bottom:3px}
+  #faStart .fa2-card{margin-bottom:10px}
+  #faStart .fa2-muted{font-size:.96rem!important;line-height:1.5}
+  #faStart .fa2-btn2{min-height:44px;font-size:.92rem;display:inline-flex;align-items:center}
+  #faNotice{border:1px solid #edab82aa;border-radius:17px;padding:14px;background:#a532171c;margin-bottom:14px}
+  #faNotice a,#faTip button{display:inline-flex;align-items:center;min-height:44px;margin-right:12px;color:var(--gold,#ffd78c);font-weight:700}
+  #faTip{background:#c9a84c12;border-radius:15px;margin-top:12px;padding:8px 14px;line-height:1.5}
+  #faTip button{background:none;border:none;padding:0}
+  #qrModal{z-index:11000!important;overflow:auto;justify-content:safe center!important;gap:12px!important;padding:12px!important}
+  #qrPeople{display:flex;gap:6px;max-width:100%;flex-wrap:wrap;justify-content:center}
+  #qrPeople button{padding:9px 13px;color:white;border:1px solid #aaa;border-radius:22px;background:#241d18;min-height:44px}
+  #qrPeople button[aria-pressed=true]{color:#111;background:#ffdd94}
+  #dashMain [id]{scroll-margin:88px 0 110px}
+  </style>
+  <section id="faStart" aria-label="Moje hodiny">
+    <div id="faNotice" role="status" hidden></div>
+    <div id="bookingHero" style="display:none;margin-bottom:16px"></div>
+    <div class="fastrow"><button type="button" onclick="showMyQR()"><i class="bi bi-qr-code"></i>QR vstup</button>
+    <a href="#bookingsList"><i class="bi bi-calendar-check"></i>Rezervácie</a>
+    <a href="/obchod"><i class="bi bi-bag"></i>Obchod</a></div>
+    <div class="fastrow"><a href="#membershipCard" id="faBalance">Moje vstupy</a><a href="#bookSection">Vybrať hodinu</a></div>
+    <div class="fastrow"><button hidden data-fa-open="search">Hľadať v appke</button><a href="/support" data-fa-open="help">Pomoc</a></div>
+    <div id="faTip" hidden><button type="button" style="float:right;margin:0;padding:0 10px" aria-label="Skryť tip" onclick="dismissFaTip()">✕</button>
+    <b>Čo všetko appka vie?</b><div id="faTipText">Skús v hľadaní napísať „nemôžem prísť“ alebo „koľko mi zostáva vstupov“.</div>
+    <button onclick="showWelcomeGuide(_me,false)">Môj prvý deň</button></div>
+  </section>
   <!-- Greeting + membership (merged) -->
   <!-- EVENT — predaj vstupeniek (najvyššia priorita) -->
   <div id="eventBanner" style="display:none;margin-bottom:16px"></div>
@@ -477,7 +510,7 @@
 
   <!-- ONLINE hodina — blíži sa / LIVE -->
   <div id="fbCard" style="display:none;margin-bottom:16px"></div>
-  <div id="bookingHero" style="display:none;margin-bottom:16px"></div>
+
   <div id="stateStrip" style="display:none;margin-bottom:16px"></div>
   <div id="firstClassHero" style="display:none;margin-bottom:16px"></div>
   <div id="nextClassCard" style="display:none;margin-bottom:16px"></div>
@@ -668,6 +701,8 @@
     <div id="typeChips" style="display:none"></div>
 
     <!-- Class cards -->
+    <label style="display:block;margin:10px 0;font-weight:700">Nájsť hodinu
+    <input id="faClassSearch" type="search" autocomplete="off" placeholder="Mesto, deň alebo tréner" oninput="renderClassCards()" style="display:block;box-sizing:border-box;width:100%;margin:7px 0;border:1px solid #c9a84c80;border-radius:12px;padding:12px;color:inherit;background:transparent;font-size:16px"></label>
     <div id="classGrid" class="class-grid">
       <div class="class-skeleton"></div>
       <div class="class-skeleton"></div>
@@ -952,9 +987,9 @@
 </div><!-- /container -->
 
 <!-- QR Fullscreen Modal -->
-<div id="qrModal" style="display:none;position:fixed;inset:0;z-index:600;background:rgba(0,0,0,.9);backdrop-filter:blur(8px);align-items:center;justify-content:center;flex-direction:column;gap:20px;padding:24px"
+<div id="qrModal" role="dialog" aria-modal="true" aria-labelledby="qrModalName" style="display:none;position:fixed;inset:0;z-index:600;background:rgba(0,0,0,.9);backdrop-filter:blur(8px);align-items:center;justify-content:center;flex-direction:column;gap:20px;padding:24px"
   onclick="if(event.target===this)this.style.display='none'">
-  <div style="background:#fff;border-radius:20px;padding:20px;line-height:0" id="qrModalCanvas"></div>
+  <div id="qrPeople"></div><div style="background:#fff;border-radius:20px;padding:16px;line-height:0" id="qrModalCanvas"></div>
   <div style="text-align:center">
     <div style="font-size:1.3rem;font-weight:800;color:#fff;margin-bottom:6px" id="qrModalName">—</div>
     <div style="font-size:.85rem;color:rgba(255,255,255,.6)">Fusion Academy – osobný QR kód</div>
@@ -1186,6 +1221,9 @@ function renderFx(me){
   card.style.display='block';
 }
 function renderMembership(me){
+  const balance=document.getElementById('faBalance');
+  const credit=(+me.single_entries||0)+(+me.free_credits||0);
+  balance.textContent=credit?'Moje vstupy · '+credit:me.membership?.plan_name||'Moje vstupy';
   renderFx(me);
   renderUnlockCards(me);
   renderOffersPref(me);
@@ -1484,7 +1522,7 @@ function renderBookings(bookings){
   if(!active.length && !privHtml){el.innerHTML=`<div class="empty-state"><i class="bi bi-calendar-x"></i><span data-i18n="dash.no_bookings">Zatiaľ žiadne rezervácie – zarezervuj si hodinu hore!</span></div>`;return;}
   el.innerHTML=privHtml+active.map(b=>{
     const insHtml = b.instructor && b.instructor!=='—'
-      ? (b.instructor_id
+      ? (b.instructor_id&&!b.instructor2
           ? `<a href="/u/${b.instructor_id}" style="color:var(--gold);text-decoration:none;font-weight:600">${escHtml(b.instructor)}</a>`
           : `<span style="color:var(--gold)">${escHtml(b.instructor)}</span>`)
       : '';
@@ -1560,7 +1598,7 @@ async function loadFamily(){
         <span>${stav}</span>
         <span style="opacity:.75">${c.attended||0} hodín${dalsia}</span>
       </div>
-      <button class="qa-btn" style="padding:7px 10px;align-self:center" title="QR kód ${meno} na kiosk" onclick="showChildQR('${c.id}','${escHtml(c.name).replace(/'/g,"&#39;")}')"><i class="bi bi-qr-code" style="margin:0"></i></button>
+      <button class="qa-btn" style="padding:7px 10px;align-self:center" title="QR kód ${meno} na kiosk" onclick="showChildQR('${c.id}',this.title)"><i class="bi bi-qr-code" style="margin:0"></i></button>
       <a class="qa-btn" href="/dieta/${c.id}" style="padding:7px 10px;text-decoration:none;align-self:center" title="Profil ${meno}"><i class="bi bi-chevron-right" style="margin:0"></i></a>
       ${akcia?`<div style="flex-basis:100%;padding:6px 0 0 44px;display:flex">${akcia}</div>`:''}</div>`;
   }).join('');
@@ -1590,25 +1628,72 @@ async function deleteChild(id,name){
   if(d?.ok){ showToast('Profil zmazaný','success'); loadFamily(); loadMyBookings(); }
   else showToast('Chyba: '+(d?.error||'?'),'error');
 }
-async function showChildQR(id,name){
-  const data=await api('/api/me/qr?child_id='+id);
-  if(!data?.qr_data){ showToast('Chyba QR','error'); return; }
-  document.getElementById('qrModalName').textContent=data.name||name;
-  document.getElementById('qrModalCanvas').innerHTML='';
-  new QRCode(document.getElementById('qrModalCanvas'),{text:data.qr_data,width:260,height:260,colorDark:'#111111',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.H});
-  document.getElementById('qrModal').style.display='flex';
+let qrRevision=0;
+function selectQRPerson(id){
+  const area=document.getElementById('qrPeople');
+  area.replaceChildren();
+  if(!_children.length)return;
+  for(const person of [{id:'',name:'Ja'},..._children]){
+    const button=document.createElement('button');
+    button.type='button';button.textContent=person.name;
+    button.setAttribute('aria-pressed',String(person.id===id));
+    button.onclick=()=>person.id?showChildQR(person.id,person.name):showMyQR();
+    area.appendChild(button);
+  }
 }
+async function displayPersonQR(id,name){
+  const revision=++qrRevision;
+  const canvas=document.getElementById('qrModalCanvas');
+  const label=document.getElementById('qrModalName');
+  const modal=document.getElementById('qrModal');
+  canvas.replaceChildren();canvas.hidden=true;
+  label.textContent='Načítavam vstup…';selectQRPerson(id);
+  modal.style.display='flex';
+  try {
+    const data=!id&&_myQrData?_myQrData:await api('/api/me/qr'+(id?'?child_id='+encodeURIComponent(id):''));
+    if(revision!==qrRevision||modal.style.display==='none')return;
+    if(!data?.qr_data||data.qr_data!=='FA:'+(id||_me?.id))throw Error();
+    const size=Math.max(128,Math.min(260,innerWidth-68,innerHeight-245));
+    new QRCode(canvas,{text:data.qr_data,width:size,height:size,colorDark:'#111111',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.H});
+    label.textContent=data.name||name;canvas.hidden=false;
+  }catch{
+    if(revision===qrRevision){canvas.replaceChildren();canvas.hidden=true;label.textContent='Vstup sa nepodarilo overiť. Skús to znova.'}
+  }
+}
+function showChildQR(id,name){return displayPersonQR(id,name)}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementById('qrModal').style.display='none'});
 async function cancelBooking(id,name){
   if(!confirm(`Zrušiť rezerváciu:\n${name}?`)) return;
   const d=await api('/api/bookings/'+id,{method:'DELETE'});
-  if(d?.ok){showToast('Rezervácia zrušená','success');loadMyBookings();}
+  if(d?.ok){showToast('Rezervácia zrušená','success');loadMyBookings();loadFamily();loadClasses();api('/api/me').then(m=>{if(m?.id===_me?.id){_me=m;renderMembership(m);renderAccessBar(m)}}).catch(()=>{});}
   else showToast('Chyba: '+(d?.error||'?'),'error');
 }
+let bookingRevision=0;
 async function loadMyBookings(){
-  const bookings=await api('/api/my-bookings');
-  renderBookings(Array.isArray(bookings)?bookings:[]);
+  const rev=++bookingRevision;
+  const rows=await api('/api/my-bookings').catch(()=>null);
+  if(rev!==bookingRevision)return;
+  const box=document.getElementById('faNotice');
+  box.hidden=true;
+  if(!Array.isArray(rows)){
+    document.getElementById('bookingHero').style.display='none';
+    renderBookings([]);
+    document.getElementById('bookingsList').textContent='Rezervácie sa nepodarilo overiť.';
+    box.hidden=false;
+    box.innerHTML='Stav rezervácií sa nepodarilo overiť. <button class="fa2-btn2" onclick="loadMyBookings()">Skúsiť znova</button>';
+    return;
+  }
+  renderBookings(rows);
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Bratislava'}).format(new Date());
+  const off=rows.filter(b=>b.status==='cancelled_studio'&&b.booking_date>=today&&!rows.some(a=>a.status==='confirmed'&&a.user_id===b.user_id&&a.booking_date===b.booking_date&&a.class_id===b.class_id));
+  if(off.length){
+    box.hidden=false;
+    box.innerHTML='<b>Štúdio zrušilo termín</b>'+off.reverse().map(b=>'<div>'+escHtml(b.child_name||b.user_name||'')+' · '+escHtml(b.class_name)+' · '+escHtml(b.class_location)+' · '+skFullDate(b.booking_date)+' '+escHtml(b.class_time_start)+'</div>').join('')+'<a href="#bookSection">Vybrať náhradný termín</a><a href="/historia">Skontrolovať vstup</a><a href="/support">Pomoc</a>';
+  }
+  if(_me)loadBookingHero(_me,rows,rev);
 }
-
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&_me){loadMyBookings();loadFamily()}});
+window.addEventListener('pageshow',e=>{if(e.persisted&&_me)loadMyBookings()});
 /* ─── Notifications ─── */
 let notifOpen=false;
 let _notifs=[];
@@ -1930,6 +2015,9 @@ function getNextDateISO(dayOfWeek){
 
 function classMatchesFilter(cls){
   const {type,city}=_activeFilter;
+  const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const q=norm(document.getElementById('faClassSearch').value).trim();
+  if(q&&!q.split(/\s+/).every(t=>norm([cls.name,cls.location,cls.instructor,cls.address,DAY_FULL[cls.day_of_week],cls.time_start].join(' ')).includes(t)))return false;
   const loc=(cls.location||'').toLowerCase();
   const name=(cls.name||'').toLowerCase();
   // Type match
@@ -1977,7 +2065,7 @@ function renderClassCards(){
     const nextISO=getNextDateISO(dow);
     const bookedId=_bookedMap[cls._id+'|'+nextISO];
     const insLine = (cls.instructor && cls.instructor!=='—')
-      ? (cls.instructor_id
+      ? (cls.instructor_id&&!cls.instructor2
           ? `<div class="cc-meta" style="margin-top:3px">🎓 <a href="/u/${cls.instructor_id}" style="color:var(--gold);text-decoration:none">${escHtml(cls.instructor)}</a></div>`
           : `<div class="cc-meta" style="margin-top:3px">🎓 ${escHtml(cls.instructor)}</div>`)
       : '';
@@ -2088,6 +2176,7 @@ async function addFriendFromList(id){
   } else showToast((d&&d.error)||'Chyba','error');
 }
 function resetFilter(){
+  document.getElementById('faClassSearch').value='';
   _activeFilter={type:'',city:''};saveFilter();
   document.querySelectorAll('#typeChips .chip').forEach(c=>c.classList.toggle('active',c.dataset.type===''));
   document.querySelectorAll('#cityChips .chip').forEach(c=>c.classList.toggle('active',c.dataset.city===''));
@@ -2413,28 +2502,34 @@ function fa2Relative(d){
   const diff=Math.round((new Date(d+'T00:00:00')-t)/864e5);
   return diff===0?'dnes':diff===1?'zajtra':('o '+diff+' '+(diff<5?'dni':'dní'));
 }
-async function loadBookingHero(me){
+async function loadBookingHero(me,all,rev){
   const host=document.getElementById('bookingHero'); if(!host) return;
-  if(me.is_admin || me.is_child) return;
-  const all=await api('/api/my-bookings').catch(()=>null);
-  if(!Array.isArray(all)) { host.style.display='none'; return; }
-  const today=new Date().toISOString().slice(0,10);
-  const future=all.filter(b=>!['cancelled','attended'].includes(b.status) && String(b.booking_date||'')>=today)
+  host.style.display='none';
+  if(me.is_admin||me.is_child)return;
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Bratislava'}).format(new Date());
+  const future=all.filter(b=>b.status==='confirmed' && String(b.booking_date||'')>=today)
     .sort((a,b)=>String(a.booking_date+(a.class_time_start||'')).localeCompare(String(b.booking_date+(b.class_time_start||''))));
   const nb=future[0];
   if(!nb){ host.style.display='none'; return; } // bez rezervácie → hero/nudge karty nižšie
   const firstEver=(me.visit_count||0)===0;
+  const changed=nb.instructor_changed&&nb.instructor;
+  const participant=nb.is_child_booking||nb.user_id&&nb.user_id!==me.id ? nb.child_name||nb.user_name||'Dieťa' : me.name||'Moja rezervácia';
   let html='<div class="fa2-card fa2-ok">'
     +'<div class="fa2-row" style="margin-bottom:7px">'
     +'<span class="fa2-okchip">✓ REZERVOVANÉ</span>'
     +'<span class="fa2-oktext" style="font-weight:800;font-size:.74rem">'+fa2Relative(nb.booking_date)+'</span></div>'
     +'<div style="font-size:1.18rem;font-weight:800;color:var(--text,#EAE3D5)">'+escHtml(nb.class_name||'Hodina')+(nb.class_location?' · '+escHtml(nb.class_location):'')+'</div>'
     +'<div class="fa2-muted" style="margin:5px 0 11px">'+skFullDate(nb.booking_date)+' · '+escHtml(nb.class_time_start||'')+(nb.class_time_end?'–'+escHtml(nb.class_time_end):'')+(nb.instructor?' · '+escHtml(nb.instructor):'')+'</div>'
+    +'<div style="font-size:.93rem;margin-bottom:7px">'+escHtml(participant)+'</div>'
+    +(nb.studio_address?'<div style="margin-bottom:8px">'+escHtml(nb.studio_address)+'</div>':'')
+    +(changed?'<div style="margin-bottom:10px;color:var(--gold,#ffda91)">Zmena vedenia hodiny · '+escHtml(nb.instructor)+'. Tvoja rezervácia stále platí.</div>':'')
+    +(window.FA_MIN&&nb.min_ucast?FA_MIN.riadok(nb.min_ucast):'')
     +(firstEver?'<div class="fa2-muted" style="margin:-4px 0 10px">Priniesť si stačí: 💧 vodu · 👟 tenisky · 🧣 uterák</div>':'')
     +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
     +'<a class="fa2-btn2" href="/cal/booking/'+nb._id+'.ics">📅 Do kalendára</a>'
-    +'<a class="fa2-btn2" href="#bookingsList" onclick="document.getElementById(\'bookingsList\').scrollIntoView({behavior:\'smooth\'});return false;" style="color:var(--muted,#999)">Zmeniť / zrušiť</a>'
+    +'<a class="fa2-btn2" href="#bookingsList" onclick="document.getElementById(\'bookingsList\').scrollIntoView({behavior:\'smooth\'});return false;" style="color:var(--muted,#999)">Detail a zrušenie</a>'
     +'</div></div>';
+  host.innerHTML=html;host.style.display='block';
   // „Rezervuj si ďalšie" — návrhy s PLNÝM dátumom (rozvrh mesta, bez už rezervovaných termínov)
   try{
     const city=String(nb.class_location||me.city||'').toLowerCase().replace(/á/g,'a').replace(/í/g,'i').replace(/ /g,'-');
@@ -2450,7 +2545,7 @@ async function loadBookingHero(me){
           +'<button class="fa2-btn sm" onclick="ncBook(\''+i.class_id+'\',this)">Rezervovať</button></div>').join('');
     }
   }catch(e){}
-  host.innerHTML=html; host.style.display='block';
+  if(rev===bookingRevision&&host.innerHTML!==html&&!host.contains(document.activeElement))host.innerHTML=html;
 }
 
 
@@ -2650,7 +2745,7 @@ async function init(){
   loadFirstClassHero(me);
   loadNextClassCard(me);
   loadPuzzleCard(me);
-  loadBookingHero(me);
+  _me=me; loadMyBookings();
   loadStateStrip(me);
   loadFeedbackCard(me);
   if(me.notif_count>0){const b=document.getElementById('notifBadge');b.textContent=me.notif_count>9?'9+':me.notif_count;b.style.display='flex';}
@@ -2663,8 +2758,7 @@ async function init(){
   loadFilter();
   // Load classes (also triggers FitDay init)
   loadClasses();
-  // Load bookings + referral
-  loadMyBookings();
+  // Rezervácie a horná karta sa načítavajú spolu.
   loadReferral();
   // Load family (children)
   loadFamily();
@@ -2706,7 +2800,10 @@ async function init(){
   try{
     const isWelcome=new URLSearchParams(location.search).get('welcome')==='1';
     if(isWelcome || (!localStorage.getItem('fa_welcome_seen') && !me.avatar)){
-      showWelcomeGuide(me, isWelcome);
+      if(!localStorage.getItem('fa_tip_hidden_'+me.id)){
+        document.getElementById('faTip').hidden=false;
+        if(isWelcome)document.getElementById('faTipText').textContent='Čas a miesto nájdeš v Rezerváciách. Pri dverách stlač QR vstup. Vezmi si vodu a čisté tenisky.';
+      }
     }
   }catch(e){}
   // Safety net: force any card that failed to fade in to become visible
@@ -3213,6 +3310,10 @@ async function pvCancelMine(id, late){
 }
 
 /* ─── Welcome guide (prvé kroky) ─── */
+function dismissFaTip(){
+  document.getElementById('faTip').hidden=true;
+  try{localStorage.setItem('fa_tip_hidden_'+_me.id,'1')}catch{}
+}
 function showWelcomeGuide(me, booked){
   const g=document.getElementById('welcomeGuide'); if(!g) return;
   if(booked) document.getElementById('wgBooked').style.display='block';
@@ -3901,14 +4002,7 @@ async function saveCroppedAvatar(){
 
 /* ─── QR Check-in ─── */
 let _myQrData=null;
-function showMyQR(){
-  if(_myQrData){
-    document.getElementById('qrModalName').textContent=_myQrData.name||'';
-    document.getElementById('qrModalCanvas').innerHTML='';
-    new QRCode(document.getElementById('qrModalCanvas'),{text:_myQrData.qr_data,width:260,height:260,colorDark:'#111111',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.H});
-  }
-  document.getElementById('qrModal').style.display='flex';
-}
+function showMyQR(){return displayPersonQR('',_me?.name||'Môj vstup')}
 async function loadQR(){
   try {
     const data = await api('/api/me/qr');
@@ -3916,7 +4010,7 @@ async function loadQR(){
     _myQrData = data;
     document.getElementById('qrCard').style.display='block';
     document.getElementById('qrName').textContent = data.name||'';
-    document.getElementById('qrModalName').textContent = data.name||'';
+
     // Small QR
     document.getElementById('qrCanvas').innerHTML='';
     new QRCode(document.getElementById('qrCanvas'), {
@@ -3924,13 +4018,7 @@ async function loadQR(){
       colorDark:'#111111', colorLight:'#ffffff',
       correctLevel: QRCode.CorrectLevel.H
     });
-    // Large QR for modal
-    document.getElementById('qrModalCanvas').innerHTML='';
-    new QRCode(document.getElementById('qrModalCanvas'), {
-      text: data.qr_data, width:260, height:260,
-      colorDark:'#111111', colorLight:'#ffffff',
-      correctLevel: QRCode.CorrectLevel.H
-    });
+    // Veľký kód vytvára iba displayPersonQR po výbere osoby.
   } catch(e){ console.error('QR error:', e); }
 }
 

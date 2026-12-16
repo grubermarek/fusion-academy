@@ -114,7 +114,7 @@ const past = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
     const app = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
     const srvSrc = app('server.js'), evSrc = app('event-tickets.js');
     ok('creditAttendance posiela FirstClassAttended (kiosk/tréner cesta)', /creditAttendance[\s\S]{0,400}FirstClassAttended/.test(srvSrc));
-    ok('Stripe fulfil posiela Purchase s pur_<session>', srvSrc.includes("trackPurchase(meta.user_id, plan.price, 'pur_'+s.id)"));
+    ok('Stripe fulfil posiela zaplatenú sumu a pur_<session>', srvSrc.includes("trackPurchase(meta.user_id, zaplateneKartou, 'pur_'+s.id)"));
     ok('membership checkout posiela InitiateCheckout', srvSrc.includes("metaCapi('InitiateCheckout'") && srvSrc.includes("event_id:'ic_'+r.body.id"));
     ok('event objednávka posiela InitiateCheckout ic_<order>', evSrc.includes("event_id:'ic_'+order_number"));
     ok('event fulfil posiela Purchase pur_<order>', evSrc.includes("event_id:'pur_'+order.order_number"));

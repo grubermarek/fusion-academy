@@ -47,7 +47,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const dash = fs.readFileSync(path.join(ROOT, 'public', 'client-dashboard.html'), 'utf8');
   const srv = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
   ok('profil dieťaťa: skupiny, platba rovno do odberu (predvolene automatická obnova), upozornenie pri vypnutí', /\/api\/stripe\/subscribe/.test(dieta) && /inePlatby\(/.test(dieta) && /kids_group/.test(dieta) && /o \'\+pr\+\' % viac/.test(dieta) && /price_manual/.test(dieta) && /Automatická platba/.test(dieta));
-  ok('obchod: dieťa + skupina z adresy, kids_group ide do platby, ručná cena vyššia', /qsB\.get\('child'\)/.test(obchod) && /kids_group:CUR\.child_id\?SKUPINA/.test(obchod) && /KIDSP\.prirazka/.test(obchod) && /\/api\/family\/overview/.test(obchod));
+  ok('obchod: dieťa + skupina z adresy, kids_group ide do platby, ručná cena vyššia', /qsB\.get\('child'\)/.test(obchod) && /kids_group:CUR\.child_id\?SKUPINA/.test(obchod) && /pl\.price_manual!=null && !dohodnuta/.test(obchod) && /\/api\/family\/overview/.test(obchod));
   ok('nástenka: riadok dieťaťa vedie do /dieta/:id a nové dieťa ide rovno tam', /\/dieta\/\$\{c\.id\}/.test(dash) && /location\.href='\/dieta\/'\+d\.id/.test(dash) && /Tento týždeň/.test(dash));
   ok('server: routa /dieta/:id, návrat zo Stripe do profilu dieťaťa, prirážka 10 %', /app\.get\('\/dieta\/:id'/.test(srv) && /'\/dieta\/'\+memberId/.test(srv) && /KIDS_MANUAL_PRIRAZKA = 0\.10/.test(srv));
 
@@ -153,7 +153,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok('dieťa 2 má po nákupe skupinu Kids 1 (auto_classes)', u2 && u2.kids_group === 'Kids 1' && (u2.auto_classes || []).length === 2, JSON.stringify(u2 && [u2.kids_group, u2.auto_classes]));
     // mama pre seba: cena bez prirážky
     const buyMama = await j('/api/membership/buy', { method: 'POST', body: { plan_id: 'bronze', payment_method: 'manual' } }, mj);
-    ok('mama pre seba: Bronze v hotovosti stále 49,90 €', buyMama.status === 200 && Math.abs(buyMama.d.final_price - 49.9) < 0.001, JSON.stringify(buyMama.d));
+    ok('mama pre seba: Bronze bez obnovy 54,90 €', buyMama.status === 200 && Math.abs(buyMama.d.final_price - 54.9) < 0.001, JSON.stringify(buyMama.d));
     // promo náhľad pre dieťa bez odberu ráta z 54,90
     const pv = await j('/api/promo/validate', { method: 'POST', body: { code: 'NEEXISTUJE', plan_id: 'bronze', for_child_id: D2, renew: false } }, mj);
     ok('promo náhľad pre dieťa bez odberu: vychádza z 54,90 (kód neplatný, ale cena správna)', pv.status === 200 && pv.d && pv.d.ok === false, JSON.stringify(pv.d));

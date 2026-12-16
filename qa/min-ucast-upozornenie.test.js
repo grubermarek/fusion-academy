@@ -137,7 +137,7 @@ const mimoOK = skHod < 18;                                           // o 5 h je
     }));
     ok('dnešné hodiny: Brezno so štítkom „3/8 — do minima chýba 5"', st.dnes.some(t => /3\/8 — do minima chýba 5/.test(t)), JSON.stringify(st.dnes));
     ok('dnešné hodiny: Zvolen „Minimum 8 splnené"', st.dnes.some(t => /Minimum 8 splnené \(8\)/.test(t)), JSON.stringify(st.dnes));
-    ok('dnešné hodiny: Detva ani zrušená hodina štítok nemajú', st.dnes.filter(t => /Detva/.test(t)).every(t => !/minim/i.test(t)) && st.grid.length === 4, JSON.stringify(st));
+    ok('dnešné hodiny: Detva ani zrušená hodina štítok nemajú', (st.dnes.some(t=>/Detva/.test(t)) && st.dnes.some(t=>/ZRUŠENÁ/.test(t)) && st.dnes.filter(t => /Detva|ZRUŠENÁ/.test(t)).every(t => !/minim|\/8/i.test(t)) && st.grid.length === 5 && st.grid.some(t=>t.includes('3/8')) && st.grid.some(t=>t.includes('Minimum 8 splnené (8)'))), JSON.stringify(st));
     ok('trénerský panel bez chýb v JS', ch.length === 0, ch.join(' | '));
     await ctx.close();
   } catch (e) {

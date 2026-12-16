@@ -136,7 +136,8 @@ const DATUM = d2.getFullYear() + '-' + String(d2.getMonth() + 1).padStart(2, '0'
     await p.waitForFunction(() => document.querySelector('#bookingsList .booking-item'), null, { timeout: 15000 }).catch(() => {});
     await p.waitForTimeout(800);
     m = await skontroluj(p, 'nástenka', '#classGrid');
-    ok('karty rozvrhu na nástenke: minimum pri Brezne a Zvolene', m.n === 2, JSON.stringify(m.texty));
+    const agenda = await p.evaluate(()=>[...document.querySelectorAll('#classGrid .class-card')].map(c=>({name:c.innerText,minimum:!!c.querySelector('.fa-min')})));
+    ok('minimum na kartách v Brezne, Zvolene a Korytárkach, bez minima v Detve', ['Brezno','Zvolen'].every(city=>agenda.some(c=>c.name.includes(city)&&c.minimum)) && agenda.filter(c=>/Detva/.test(c.name)).every(c=>!c.minimum) && m.n===3 && agenda.some(c=>/Korytárky/.test(c.name)&&c.minimum), JSON.stringify(agenda));
     const mb2 = await skontroluj(p, 'rezervácie', '#bookingsList');
     ok('moja rezervácia v Brezne ukazuje 5 z 8', mb2.n === 1 && /5 z 8/.test(mb2.texty[0] || ''), JSON.stringify(mb2.texty));
     const rb = p.locator('#bookingsList .fa-min-row').first();

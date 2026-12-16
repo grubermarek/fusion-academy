@@ -397,7 +397,7 @@ select.form-control option{background:var(--dark3)}
     <!-- ═══════════ COACH GROWTH – MÔJ DEŇ ═══════════ -->
     <div class="panel active" id="panel-coach">
       <div id="coachBody"><div class="loading">Načítavam tvoj deň…</div></div>
-      <details open style="background:#151515;border:1px solid #2a2a2a;border-radius:14px;padding:12px 16px;margin-top:14px" ontoggle="if(this.open&&!this._l){this._l=1;loadTasks();}">
+      <details open style="background:#151515;border:1px solid #2a2a2a;border-radius:14px;padding:12px 16px;margin-top:14px" ontoggle="if(this.open&&!this._l&&typeof loadTasks==='function'&&document.readyState!=='loading'){this._l=1;loadTasks();}">
         <summary style="cursor:pointer;font-weight:800">🎬 Obsah &amp; odpracované hodiny — mesačné bodovanie</summary>
         <p style="color:var(--muted);font-size:.82rem;margin:10px 0">Zaklikni, koľko obsahu si dnes vytvoril/a (videá, fotky, story…) a odpracované hodiny. Na konci mesiaca vyhráva najviac bodov. 💪</p>
         <div id="tasksBody"><div class="loading">Načítavam…</div></div>

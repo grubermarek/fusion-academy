@@ -67,7 +67,7 @@ function citajZdrojCookie(req){
   }catch(e){ return null; }
 }
 app.use((req,res,next)=>{
-  if(req.method!=='GET' || req.path.startsWith('/api/')) return next();
+  if((req.path==='/prva-hodina'&&req.query.porovnanie==='1')||req.method!=='GET' || req.path.startsWith('/api/')) return next();
   const qs=req.query||{};
   if(!ZDROJ_KLUCE.some(k=>typeof qs[k]==='string' && qs[k])) return next();
   // Kreatíva tejto návštevy sa prepisuje pri každom kliku z reklamy — na rozdiel od prvého dotyku
@@ -93,7 +93,7 @@ function citajCookie(req, meno){
   try{ return m ? decodeURIComponent(m[1]) : null; }catch(e){ return null; }
 }
 app.use((req,res,next)=>{
-  if(req.method!=='GET' || req.path.startsWith('/api/') || /\.[a-z0-9]{2,5}$/i.test(req.path)) return next();
+  if((req.path==='/prva-hodina'&&req.query.porovnanie==='1')||req.method!=='GET' || req.path.startsWith('/api/') || /\.[a-z0-9]{2,5}$/i.test(req.path)) return next();
   if(!citajCookie(req,VID_COOKIE)){
     const vid='v'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);
     req._novyVid=vid;
@@ -129,6 +129,7 @@ const FUNNEL_KROKY=new Set(['lp_view','lp_city','lp_termin','form_view','form_st
   'lp_mesta','lp_mesta_prazdno','lp_terminy','lp_prazdno','lp_plne','lp_viac','lp_spat','lp_skupina','lp_chyba','lp_dopyt','lp_dopyt_ok']);
 const jeWebview=ua=>/FBAN|FBAV|FB_IAB|Instagram/i.test(String(ua||''));
 async function zapisKrok(req, krok, extra){
+ if((req.idem||req.freshControl)&&!req.idemMeasure)return;
   try{
     extra=extra||{}; if(!FUNNEL_KROKY.has(krok)) return;
     const z=citajZdrojCookie(req)||{}; const ua=String(req.headers['user-agent']||'');
@@ -141,7 +142,9 @@ async function zapisKrok(req, krok, extra){
     const zAdresy=k=>{ const v=qs&&qs.get(k); return v?String(v).slice(0,300):null; };
     const ad=citajAdCookie(req);
     const stranka=String(extra.stranka||ref||z.landing||'').split('?')[0].slice(0,80)||null;
-    await q.insert(db.funnel_events,{ krok, at:nowISO(), den:today(),
+    const web=webZaznam(req);
+ const id=web.web_site&&/^[a-f0-9-]{36}$/.test(req.body?.event_id||'')?'fresh_'+web.web_site+'_'+req.body.event_id:null;
+ await q.insert(db.funnel_events,{ ...web,...(id?{_id:id}:{}),...(web.web_site&&req.freshBooking?{web_booking:req.freshBooking}:{}), krok, at:nowISO(), den:today(),
       vid:extra.vid||citajCookie(req,VID_COOKIE)||req._novyVid||null, uid:extra.uid||(req.session&&req.session.uid)||null,
       stranka, kampan:extra.kampan||z.utm_campaign||null, zdroj:extra.zdroj||z.utm_source||(z.fbclid?'fbclid':(z.gclid?'gclid':null)),
       // obsah = reklama tejto návštevy (utm_content = číslo reklamy z Mety), obsah_prvy = prvý dotyk,
@@ -150,11 +153,11 @@ async function zapisKrok(req, krok, extra){
       sada:extra.sada||zAdresy('utm_term')||ad.sada||z.utm_term||null,
       variant:extra.variant||citajCookie(req,AB_COOKIE)||null, webview:jeWebview(ua), mobil:/Mobi|Android|iPhone/i.test(ua),
       meta:extra.meta||null });
-  }catch(e){}
+  }catch(e){if((req.idem||req.freshControl)&&req.path==='/api/funnel'&&e.errorType!=='uniqueViolated')throw e;}
 }
 async function zapisKrokPouzivatela(userId, krok, extra){
   try{
-    const u=await q.one(db.users,{_id:userId}); if(!u) return;
+    const u=await q.one(db.users,{_id:userId}); if(!u||idemDisabled(u)) return;
     await q.insert(db.funnel_events,{ krok, at:nowISO(), den:today(), vid:u.funnel_vid||null, uid:u._id,
       stranka:(extra&&extra.stranka)||String(u.landing_page||'').split('?')[0].slice(0,80)||null,
       kampan:u.utm_campaign||null, zdroj:u.utm_source||null,
@@ -281,6 +284,66 @@ const sessionMiddleware = session({
   }
 });
 app.use(sessionMiddleware);
+ function webZaznam(req){
+ const old=req.freshControl===true;
+ if(!req.idem&&!old)return {};
+ const x=req.idemMeasure?(old?req.body.attribution:citajZdrojCookie(req))||{}:{};
+ const valid=(v,re)=>typeof v==='string'&&re.test(v)?v:'';
+ const vid=req.idemMeasure?(old?x.vid:citajCookie(req,VID_COOKIE)):null;
+ const digits=/^\d{5,24}$/;
+ const tag=/^[a-zA-Z0-9._-]{1,90}$/;
+ const code=valid(x.utm_campaign,tag);
+ return {web_version:2,web_site:old?'fusion':'idem',web_vid:vid||null,web_code:code,
+ web_id:valid(x.utm_id,digits),web_ad:valid(x.utm_content,digits),web_set:valid(x.utm_term,digits),
+ web_source:valid(x.utm_source,tag),web_medium:valid(x.utm_medium,tag),
+ web_click:valid(x.click_at,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/)}
+}
+function siteLabel(req){
+ if(req.idem)return 'IdemTancovat.sk';
+ if(req.freshControl)return 'Fusion Academy · prvá hodina';
+ if(req.path==='/api/public/web-lead')return /^https:\/\/(www\.)?fusionacademy\.sk$/i.test(req.headers.origin||'')?'FusionAcademy.sk':'Iný web';
+ return 'Aplikácia · prvá hodina'
+}
+function webEntry(req,res,next){
+ if(req.idem||req.body?.fresh_control!==true||!['/api/funnel','/api/first-class/book','/api/idem/revoke'].includes(req.path))return next();
+ if(req.headers.origin!=='https://app.fusionacademy.sk')return res.sendStatus(403);
+ req.freshControl=true;
+ const a=req.body.attribution||{};
+ req.idemMeasure=typeof a.vid==='string'&&/^[a-f0-9-]{36}$/.test(a.vid);
+ const z=webZaznam(req);
+ const allowed={utm_campaign:z.web_code,utm_source:z.web_source,utm_medium:z.web_medium,utm_content:z.web_ad,utm_term:z.web_set,utm_id:z.web_id,click_at:z.web_click,landing:'https://app.fusionacademy.sk/prva-hodina',vid:z.web_vid};
+ if(req.idemMeasure){
+ for(const k of ['fbclid','gclid','event_id_lead','event_id_schedule','event_id_registration'])if(typeof a[k]==='string'&&/^[a-zA-Z0-9_.-]{1,200}$/.test(a[k]))allowed[k]=a[k]
+ }
+ req.body.attribution=req.idemMeasure?allowed:{};
+ const jar=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s&&!/^fa_(vid|zdroj|ad)=/.test(s));
+ if(req.idemMeasure)jar.push('fa_vid='+a.vid,'fa_zdroj='+Buffer.from(JSON.stringify(allowed)).toString('base64url'));
+ req.headers.cookie=jar.join('; ');
+ if(req.path==='/api/funnel'&&!req.idemMeasure)return res.sendStatus(403);
+ next()
+}
+ app.use(webEntry);
+ // IdemTancovat. Samostatný server, povolené len dohodnuté cesty.
+ app.use((req,res,next)=>{
+   if(!req.headers['x-idem-key'])return next();
+   const k=process.env.IDEM_KEY;
+   if(!k||k.length<32||req.headers['x-idem-key']!==k||
+     !['/api/funnel','/api/first-class/book','/api/first-class/schedule','/api/public/web-lead','/api/landing/config','/api/idem/revoke'].includes(req.path))return res.sendStatus(403);
+   req.idem=true;
+   req.idemMeasure=req.headers['x-idem-consent']==='yes'&&/^[a-f0-9-]{36}$/.test(citajCookie(req,VID_COOKIE)||'');
+   if(req.path==='/api/funnel'&&!req.idemMeasure)return res.sendStatus(403);
+   next();
+ });
+ app.post('/api/idem/revoke',async(req,res)=>{
+   if(!(req.idem||req.freshControl)||!req.idemMeasure||req.body.vid!==citajCookie(req,VID_COOKIE))return res.sendStatus(403);
+   try{
+    const rows=await q.find(db.users,{idem_vid:req.body.vid});
+    for(const row of rows)await q.update(db.users,{_id:row._id},{$set:{idem_measure:false,idem_expires:Date.now(),idem_vid:null}});
+    return res.sendStatus(204);
+   }catch{return res.sendStatus(503)}
+ });
+ function idemDisabled(u){return u&&(u.idem_measure===false||u.idem_expires<=Date.now())}
+
 // Share session with Socket.io
 io.engine.use(sessionMiddleware);
 
@@ -4896,6 +4959,34 @@ const mimoLandingu=c=>MIMO_LANDING.includes(String(c.category||'').toLowerCase()
   // Hodina vedená ako „Online" nemá kam prísť — v sprievodcovi (18. 10.) sa inak
   // ponúkala ako mesto a výber skončil prázdnym zoznamom termínov.
   || /^online$/i.test(String(c.location||''));
+async function idemTrener(cls,date){
+ const people=await sessionInstructor(cls,date);
+ const show=n=>{
+ const first=String(n||'').trim().split(/\s+/)[0].toLowerCase();
+ if(first==='marek')return 'Marek';
+ if(['beáta','beata','beátka','beatka','bea'].includes(first))return 'Beátka';
+ return ''
+ };
+ const main=show(people.instructor),second=show(people.instructor2);
+ return main&&second&&main!==second?main+' a '+second:main||'Tím Fusion Academy'
+}
+async function idemAlternativy(b){
+ if(!b.idem_web)return '';
+ const candidates=await firstClassSuggestions({city:b.class_location},100);
+ const dates=[];
+ const now=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Bratislava',dateStyle:'short',timeStyle:'short'}).format(new Date()).replace(',','');
+ for(const s of candidates){
+ if(s.city!==b.class_location||!/^Zumba®?$/i.test(s.name)||!/^\d{4}-\d\d-\d\d$/.test(s.date)||!/^\d\d:\d\d$/.test(s.time_start)||s.date+' '+s.time_start<=now||(s.class_id===b.class_id&&s.date===b.booking_date))continue;
+ const filter={class_id:s.class_id,date:s.date};
+ if(await q.one(db.class_cancellations,filter))continue;
+ const cls=await q.one(db.classes,{_id:s.class_id});if(!cls||mimoLandingu(cls))continue;
+ const count=await q.count(db.bookings,{class_id:s.class_id,booking_date:s.date,status:{$ne:'cancelled'}});
+ if(cls.capacity&&count>=cls.capacity)continue;
+ dates.push(s.date.split('-').reverse().join('.')+' o '+s.time_start+' · '+await idemTrener(cls,s.date));
+ if(dates.length===2)break
+ }
+ return dates.length?'<p>Ďalšie možnosti v tvojom meste</p><p>'+dates.join('<br>')+'</p><p>Miesto si vyber v aplikácii, kde uvidíš aj platnosť vstupu. Ak ti medzitým končí skúška, zavolaj nám na 0904 315 151.</p>':'<p>S náhradným termínom ti pomôžeme na 0904 315 151.</p>'
+}
 app.get('/api/first-class/schedule', rlPublic, async(req,res)=>{
   try{
     const CITY_SLUGS={'detva':'Detva','zvolen':'Zvolen','banska-bystrica':'Banská Bystrica','bb':'Banská Bystrica','brezno':'Brezno','korytarky':'Korytárky'};
@@ -4907,7 +4998,7 @@ app.get('/api/first-class/schedule', rlPublic, async(req,res)=>{
       if(!date || !classRunsOn(c,date)) continue;
       if(await q.one(db.class_cancellations,{class_id:c._id, date})) continue;
       const booked=(await q.find(db.bookings,{class_id:c._id, booking_date:date})).filter(b=>b.status!=='cancelled').length;
-      out.push({ class_id:c._id, name:c.name, emoji:c.emoji||'💃', city:c.location||'', address:c.address||'',
+      out.push({ ...(req.idem?{trainer:await idemTrener(c,date)}:{}), class_id:c._id, name:c.name, emoji:c.emoji||'💃', city:c.location||'', address:c.address||'',
         date, day_name:DAYS_SK[c.day_of_week]||'', time_start:c.time_start||'', time_end:c.time_end||'',
         full: !!(c.capacity && booked>=c.capacity) });
     }
@@ -5105,6 +5196,10 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
     // Od 19. 9. landing beží aj s prvým týždňom zadarmo: rezervácia + účet + (podľa režimu) skúška.
     const skuska=await skuskaZapnuta();
     const variant=skuska ? await landingVariant(req,res) : null;
+ if(req.idem&&(variant!==req.body.idem_variant||SKUSKA.dni!==req.body.idem_days||MEMBERSHIP_PLANS[SKUSKA.plan].price!==req.body.idem_price))return res.sendStatus(412);
+ const web=webZaznam(req), labelWeb=siteLabel(req);
+ const idemPrefs=(req.idem||req.freshControl)?{idem_measure:req.idemMeasure,idem_at:nowISO(),idem_vid:req.idemMeasure?citajCookie(req,VID_COOKIE):null,idem_expires:Date.now()+(req.idemMeasure?90*864e5:0)}:{};
+
     const vyrobHeslo=()=>'Zumba'+String(Math.floor(1000+Math.random()*9000));
     const name=String(req.body.name||'').trim().slice(0,80);
     let phone=String(req.body.phone||'').trim().slice(0,30);
@@ -5122,6 +5217,7 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
     if(mimoLandingu(cls))
       return res.status(400).json({error:'Táto hodina nie je určená pre začiatočníčky — vyber si prosím hodinu Zumby.'});
     const bdate=String(req.body.booking_date||displayNextDateForDay(cls.day_of_week));
+ if(req.idem && ((await idemTrener(cls,bdate))!==req.body.idem_trainer||!classRunsOn(cls,bdate)))return res.sendStatus(412);
     if(await q.one(db.class_cancellations,{class_id:cls._id, date:bdate})) return res.status(400).json({error:'Táto hodina je zrušená — vyber si prosím inú.'});
     const booked=(await q.find(db.bookings,{class_id:cls._id, booking_date:bdate})).filter(b=>b.status!=='cancelled').length;
     if(cls.capacity && booked>=cls.capacity) return res.status(400).json({error:'Hodina je už plná — vyber si prosím inú.'});
@@ -5157,7 +5253,7 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
         const founder=await q.one(db.users,{email:'gruber.marek@gmail.com'});
         if(founder && founder.email!==email) sponsor_id=founder._id;
       }
-      u=await q.insert(db.users,{ name, email, phone, password: heslo ? await bcrypt.hash(heslo,10) : null, referral_code:code, sponsor_id,
+      u=await q.insert(db.users,{ ...idemPrefs, ...web, registration_web:labelWeb, name, email, phone, password: heslo ? await bcrypt.hash(heslo,10) : null, referral_code:code, sponsor_id,
         funnel_vid:citajCookie(req,VID_COOKIE)||null, landing_variant:variant||undefined,
         rank:1, is_admin:false, active:true, user_type:'lead', bank_account:'', notes:'', visit_count:0,
         referral_credit:0, lead_source, city:cls.location||'',
@@ -5196,27 +5292,27 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
         user_id:u._id, user_name:u.name, user_email:u.email, user_phone:u.phone||phone||'',
         booked_by:u._id, booked_by_name:u.name, is_child_booking:false, child_name:null,
         booking_date:bdate, status:'confirmed', notes:'', free_class: skuska ? false : !u.free_class_used,
-        access_method: skuska ? 'trial' : 'free_class', source:'prva-hodina', landing_variant:variant||undefined, created_at:nowISO() });
+        access_method: skuska ? 'trial' : 'free_class', source:'prva-hodina', ...web, web_new:isNew, booking_web:labelWeb, ...(req.idem?{idem_web:true}:{}), landing_variant:variant||undefined, created_at:nowISO() });
     });
     if(booking.plna) return res.status(400).json({error:'Hodina je už plná — vyber si prosím inú.'});
     if(booking.dup) return res.status(409).json({error:'Na tento termín už máš rezerváciu. 💛'});
-    await q.update(db.users,{_id:u._id},{$set:{ ...(skuska?{}:{free_class_used:true}), winback_sent:false, ...(phone&&!u.phone?{phone}:{})}});
-    let dalej='done', skuskaStav=null;
+    await q.update(db.users,{_id:u._id},{$set:{ ...idemPrefs,...(skuska?{}:{free_class_used:true}), winback_sent:false, ...(phone&&!u.phone?{phone}:{})}});
+    req.freshBooking=booking._id; let dalej='done', skuskaStav=null;
     if(skuska){
       // Nový (alebo doteraz neprihlásiteľný) účet rovno prihlásime — ďalší krok je skúška
       if(isNew || heslo){ req.session.uid=u._id; req.session.sv=u.sess_ver||0; }
       if(variant==='bez_karty'){ skuskaStav=await aktivujSkusku(u._id, null, null).catch(e=>({ok:false,error:e.message})); dalej='done'; }
       else dalej=(isNew||heslo)?'trial':'login';
-      zapisKrok(req,'booking_ok',{stranka:'/prva-hodina', uid:u._id, variant}).catch(()=>{});
+      zapisKrok(req,'booking_ok',{stranka:'/prva-hodina', ...(req.idem?{meta:{skupina:'idemtancovat',city:cls.location,termin:bdate}}:{}), uid:u._id, variant}).catch(()=>{});
       if(isNew){
-        zapisKrok(req,'register_ok',{stranka:'/prva-hodina', uid:u._id, variant}).catch(()=>{});
+        zapisKrok(req,'register_ok',{stranka:'/prva-hodina', ...(req.idem?{meta:{skupina:'idemtancovat',city:cls.location,termin:bdate}}:{}), uid:u._id, variant}).catch(()=>{});
         // event_id musí sedieť s tým, čo poslal pixel v prehliadači, inak Meta tú istú
         // registráciu započíta dvakrát a cena za registráciu vyjde polovičná (20. 10.).
-        metaCapi('CompleteRegistration',{email, fbclid:clean(attr.fbclid), fbp:clean(attr.fbp), click_at:attr.click_at,
-          external_id:u._id, ip:klientIp(req), ua:req.headers['user-agent'],
+        if(!(req.idem||req.freshControl)||req.idemMeasure) metaCapi('CompleteRegistration',{email, fbclid:clean(attr.fbclid), fbp:clean(attr.fbp), click_at:attr.click_at,
+          external_id:u._id, ip:req.idem?undefined:klientIp(req), ua:req.headers['user-agent'],
           event_id:clean(attr.event_id_registration)||('reg_'+u._id), source_url:clean(attr.landing)||undefined}).catch(()=>{});
       }
-    } else zapisKrok(req,'booking_ok',{stranka:'/prva-hodina', uid:u._id}).catch(()=>{});
+    } else zapisKrok(req,'booking_ok',{stranka:'/prva-hodina', ...(req.idem?{meta:{skupina:'idemtancovat',city:cls.location,termin:bdate}}:{}), uid:u._id}).catch(()=>{});
     // Pozývajúca sa musí dozvedieť, že to zabralo — a odporúčanie sa musí zapísať,
     // inak by sa z neho nikdy nestali body ani provízia.
     if(pozvala && pozvala._id && pozvala._id!=='house'){
@@ -5229,14 +5325,14 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
     try{
       const admins=await q.find(db.users,{is_admin:true});
       for(const a of admins) await q.insert(db.notifications,{user_id:a._id,type:'new_lead',
-        title:'🆕 Prvá hodina z landing page', body:`${name} · ${cls.name} ${cls.location} ${bdate} ${cls.time_start}`+(pozvala?` · pozvala ${pozvala.name}`:''),
+        title:labelWeb+' · '+(isNew?'Nová registrácia':'Rezervácia existujúceho účtu'), web_site:web.web_site||null, booking_id:booking._id, body:`${name} · ${cls.name} ${cls.location} ${bdate} ${cls.time_start}`+(pozvala?` · pozvala ${pozvala.name}`:'')+(web.web_code?' · '+web.web_code:''),
         read:false, created_at:nowISO()});
     }catch(e){}
-    if(isNew) oznamRegistraciuMajitelovi(u._id,{cesta:'landing'}).catch(()=>{});
-    metaCapi('Lead',{email, fbclid:clean(attr.fbclid), fbp:clean(attr.fbp), click_at:attr.click_at,
-      external_id:u._id, ip:klientIp(req), ua:req.headers['user-agent'],
+    if(isNew) oznamRegistraciuMajitelovi(u._id,{cesta:'landing',web:labelWeb,code:web.web_code,cid:web.web_id}).catch(()=>{});
+    if(!(req.idem||req.freshControl)||req.idemMeasure) metaCapi('Lead',{email, fbclid:clean(attr.fbclid), fbp:clean(attr.fbp), click_at:attr.click_at,
+      external_id:u._id, ip:req.idem?undefined:klientIp(req), ua:req.headers['user-agent'],
       event_id:clean(attr.event_id_lead)||undefined, source_url:clean(attr.landing)||undefined}).catch(()=>{});
-    metaCapi('Schedule',{email, fbclid:clean(attr.fbclid), external_id:u._id, ip:klientIp(req), ua:req.headers['user-agent'],
+    if(!(req.idem||req.freshControl)||req.idemMeasure) metaCapi('Schedule',{email, fbclid:clean(attr.fbclid), external_id:u._id, ip:req.idem?undefined:klientIp(req), ua:req.headers['user-agent'],
       event_id:clean(attr.event_id_schedule)||undefined, source_url:clean(attr.landing)||undefined}).catch(()=>{});
     const hesloText = (heslo ? '<p>Do appky sa prihlásiš e-mailom <b>'+email+'</b> a heslom <b>'+heslo+'</b>. Zmeniť si ho môžeš v nastaveniach.</p>' : '')
       + '<p>Najrýchlejšie sa do nej dostaneš odtiaľto — <a href="'+vstupUrl+'" style="color:#C9A84C;font-weight:bold">otvoriť moju appku</a> (odkaz ťa prihlási sám, platí 14 dní).</p>';
@@ -5737,7 +5833,8 @@ async function oznamRegistraciuMajitelovi(userId, info){
 
     // ── Kontakt: v maili rovno klikateľný, nech sa dá zavolať z telefónu ──
     // Hosť z pozvánky, ktorý nechal len telefón, má syntetický e-mail — ten do mailu nepatrí.
-    if(!/@guest\.fusionacademy\.sk$/i.test(u.email))
+    if(i.web)pr('Web · <b>'+e(i.web)+'</b>'+(i.code?' · '+e(i.code):' · bez priradenej kampane')+(i.cid?' · ID '+e(i.cid):''));
+ if(!/@guest\.fusionacademy\.sk$/i.test(u.email))
       pr('✉️ <a href="mailto:'+e(u.email)+'" '+zl+'>'+e(u.email)+'</a>');
     const tel = u.phone || (i.kontakt && !String(i.kontakt).includes('@') ? i.kontakt : '');
     if(tel) pr('📞 <a href="tel:'+e(String(tel).replace(/[^\d+]/g,''))+'" '+zl+'>'+e(tel)+'</a>');
@@ -5777,14 +5874,14 @@ async function oznamRegistraciuMajitelovi(userId, info){
     // ── Odkiaľ prišla ──
     const ZDROJ_SK = { referral:'pozvánka od kamošky', meta:'Meta reklama', facebook:'Facebook',
       instagram:'Instagram', google:'Google', 'landing-kids':'detský landing', web:'web' };
-    const surovy = u.utm_source || (u.lead_source && u.lead_source!=='google_signin' ? u.lead_source : '');
+    const surovy = u.utm_source || (u.lead_source && !(i.web && u.lead_source==='landing') && u.lead_source!=='google_signin' ? u.lead_source : '');
     const zdroj = u.fbclid ? 'Meta reklama' : u.gclid ? 'Google reklama'
       : (surovy ? (ZDROJ_SK[String(surovy).toLowerCase()] || surovy) : null);
     if(zdroj) pr('📣 Zdroj: <b>'+e(zdroj)+'</b>'
       +(u.utm_campaign?' · kampaň '+e(u.utm_campaign):'')
       +(u.utm_content?' · kreatíva '+e(u.utm_content):''));
     else if(u.referrer) pr('📣 Prišla z: '+e(u.referrer));
-    else pr('📣 Zdroj: priamo (bez reklamy a bez odkazu)');
+    else pr(i.web?'Zdroj návštevy sa nepodarilo priradiť.':'📣 Zdroj: priamo (bez reklamy a bez odkazu)');
     if(u.landing_page) pr('🔗 Vstúpila cez: '+e(u.landing_page));
     if(!u.consent_at) pr('⚠️ <b>Nedala súhlas s posielaním e-mailov</b> — marketingové vlny jej nechodia');
 
@@ -5797,7 +5894,7 @@ async function oznamRegistraciuMajitelovi(userId, info){
 
     const zdrojKratko = zdroj ? ' · '+zdroj : '';
     await sendMail(OWNER_EMAIL,
-      '🆕 Nová registrácia: '+u.name+(u.city?' · '+u.city:'')+zdrojKratko,
+      (i.web?'['+i.web+'] ':'')+'🆕 Nová registrácia: '+u.name+(u.city?' · '+u.city:'')+zdrojKratko,
       emailTemplate('Nová žena v appke 💃',
         '<p style="font-size:1.15rem;margin:0 0 4px"><b>'+e(u.name)+'</b></p>'
         +'<ul style="color:#ddd;padding-left:18px;margin:12px 0 18px;list-style:none">'+riadky.join('')+'</ul>'
@@ -7707,6 +7804,8 @@ async function zapisCapiStav(udalost, ok, detail){
   }catch(e){}
 }
 async function metaCapi(eventName, {email, value, currency='EUR', fbclid, fbp, event_id, source_url, external_id, ip, ua, click_at}={}){
+ if(email){try{if(idemDisabled(await q.one(db.users,{email:String(email).trim().toLowerCase()})))return;}catch{return;}}
+
   const payload={ event_name:eventName, event_time:Math.floor(Date.now()/1000),
     action_source:'website',
     ...(event_id?{event_id:String(event_id).slice(0,80)}:{}),
@@ -8575,6 +8674,9 @@ app.get('/api/my-bookings', auth, async(req,res)=>{
     if(!cls) continue;
     const si = await sessionInstructor(cls, b.booking_date);
     b.instructor = si.label; b.instructor_id = si.instructor_id||null;
+    b.instructor2=si.instructor2||null;
+    b.instructor_changed=!!(si.overridden && (si.instructor_id!==cls.instructor_id || si.instructor2_id));
+    b.studio_address=cls.address||"";
     b.class_emoji = b.class_emoji||cls.emoji||'💃';
     const key=b.class_id+'|'+b.booking_date;
     if(!attCache[key]){
@@ -21462,7 +21564,7 @@ app.post('/api/public/web-lead', rlPublic, express.urlencoded({ extended: false,
       note, (city && !miesto) ? 'mesto: ' + city : ''
     ].filter(Boolean).join(' · ');
     const z = await q.insert(db.rentals, {
-      _type: 'web_lead', event_type: PROGRAMY_DOPYTU[program] || '📞 Dopyt z webu',
+      _type: 'web_lead', inquiry_web:siteLabel(req), ...webZaznam(req), event_type: PROGRAMY_DOPYTU[program] || '📞 Dopyt z webu',
       name, phone, email, city,
       program: program || undefined,
       svadba_datum: (!technika && datum) || undefined, svadba_miesto: (!technika && miesto) || undefined, svadba_piesen: piesen || undefined,
@@ -21488,10 +21590,10 @@ app.post('/api/public/web-lead', rlPublic, express.urlencoded({ extended: false,
       </table>
       <p style="color:#888;font-size:12px;margin-top:16px">V admine: Prenájmy → Dopyty (typ „Dopyt z webu")${b.utm ? ' · ' + t(b.utm, 300) : ''}</p>
       </body></html>`;
-    if (!spam) for (const to of WEB_LEAD_MAILS) { try { await sendMail(to, (PROGRAMY_DOPYTU[program] || '📞 Dopyt z webu') + ': ' + name + (datum ? (technika ? ' · ' : ' · svadba ') + datum : (city ? ' (' + city + ')' : '')) + (cenaOdhad ? ' · ~' + cenaOdhad + ' €' : ''), html); } catch (e) { } }
+    if (!spam) for (const to of WEB_LEAD_MAILS) { try { await sendMail(to, '['+siteLabel(req)+'] '+(PROGRAMY_DOPYTU[program] || '📞 Dopyt z webu') + ': ' + name + (datum ? (technika ? ' · ' : ' · svadba ') + datum : (city ? ' (' + city + ')' : '')) + (cenaOdhad ? ' · ~' + cenaOdhad + ' €' : ''), html); } catch (e) { } }
     if (!spam) for (const a of await q.find(db.users, { is_admin: true })) {
       await q.insert(db.notifications, {
-        user_id: a._id, type: 'web_lead', title: (PROGRAMY_DOPYTU[program] || '📞 Nový dopyt z webu'),
+        user_id: a._id, type: 'web_lead', title: siteLabel(req)+' · '+(PROGRAMY_DOPYTU[program] || '📞 Nový dopyt z webu'),
         body: name + ' · ' + (phone || email) + (datum ? (technika ? ' · ' : ' · svadba ') + datum : '') + (cenaOdhad ? ' · ~' + cenaOdhad + ' €' : '') + (miesto || city ? ' · ' + (miesto || city) : ''),
         read: false, created_at: nowISO()
       }).catch(() => { });
@@ -23275,8 +23377,8 @@ app.post('/api/attendance/cancel-session', trainerAuth, async(req,res)=>{
       const u = await q.one(db.users,{_id:b.user_id});
       if(u?.email) sendMail(u.email, `Hodina zrušená: ${cls.name} (${date})`,
         emailTemplate('Hodina sa nekoná 😔',
-          `<p>Ahoj <b>${u.name}</b>,</p><p>Mrzí nás to — hodina <b>${cls.name}</b> dňa <b>${date}</b>${cls.time_start?' o '+cls.time_start:''} v <b>${cls.location}</b> sa <b>nekoná</b>${reason?` (${reason})`:''}.</p>${b.access_method==='single_entry'?'<p>Tvoj vstup z permanentky sme ti <b>vrátili</b> späť.</p>':''}${ext?`<p>Členstvo <b>${ext.plan_name}</b> ti za zrušenú hodinu <b>predlžujeme o ${KOMPENZACIA_DNI} dni</b> — platí do <b>${fmtDenMes(ext.to)}</b>. 💛</p>`:''}${nextInfo?`<p>Pozývame ťa na najbližšiu hodinu v ${cls.location}: <b>${nextInfo.name}</b> ${nextInfo.date} o ${nextInfo.time}. 💃</p>`:''}`,
-          '🗓️ Pozrieť rozvrh', `${APP_URL}/schedule`)).catch(()=>{});
+          `<p>Ahoj <b>${u.name}</b>,</p><p>Mrzí nás to — hodina <b>${cls.name}</b> dňa <b>${date}</b>${cls.time_start?' o '+cls.time_start:''} v <b>${cls.location}</b> sa <b>nekoná</b>${reason?` (${reason})`:''}.</p>${b.access_method==='single_entry'?'<p>Tvoj vstup z permanentky sme ti <b>vrátili</b> späť.</p>':''}${ext?`<p>Členstvo <b>${ext.plan_name}</b> ti za zrušenú hodinu <b>predlžujeme o ${KOMPENZACIA_DNI} dni</b> — platí do <b>${fmtDenMes(ext.to)}</b>. 💛</p>`:''}${!b.idem_web&&nextInfo?`<p>Pozývame ťa na najbližšiu hodinu v ${cls.location}: <b>${nextInfo.name}</b> ${nextInfo.date} o ${nextInfo.time}. 💃</p>`:''}`+(b.idem_web?await idemAlternativy(b).catch(()=>''):''),
+'🗓️ Pozrieť rozvrh', `${APP_URL}/schedule`)).catch(()=>{});
     }
 
     // Oznam na nástenku (feed) — vidia všetci členovia
@@ -26319,6 +26421,123 @@ function acqSourceOf(u){
   return s||'organic';
 }
 
+app.get('/api/admin/porovnanie-webov', adminAuth, async(req,res)=>{
+res.set('Cache-Control','private, no-store');
+try{const owner=await q.one(db.users,{_id:req.session?.uid});if(!owner?.is_admin)return res.sendStatus(403);
+function vysledky(db,plans){
+ const now=Date.parse(db._at),day=864e5;
+ if(!Number.isFinite(now))throw Error('Chýba dátum údajov');
+ const sites=['idem','fusion'],venues=Array.from(new Set(plans.map(p=>p.city)));
+ const belongs=b=>b.web_version===2&&sites.includes(b.web_site);
+ const bookings=db.bookings.filter(b=>belongs(b)&&/^Zumba®?$/i.test(b.class_name)).sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at));
+ const events=db.funnel_events.filter(belongs),ads=db.ad_stats.filter(a=>a.platform==='meta');
+ const leads=db.rentals.filter(r=>r._type==='web_lead'&&!r.spam&&belongs(r));
+ const unique=a=>new Set(a).size;
+ const by=(arr,key)=>{const m=new Map();for(const x of arr){const k=x[key];if(!m.has(k))m.set(k,[]);m.get(k).push(x)}return m};
+ const users=by(db.bookings,'user_id'),payments=by(db.payments,'user_id'),invoices=by(db.invoices,'user_id'),refunds=by(db.refunds,'user_id');
+ const linked=by(events.filter(e=>e.krok==='booking_ok'&&e.web_booking),'web_booking');
+ const seen=new Set(),won=new Map(),claimed=new Set();
+ const round=n=>Math.round(n*100)/100;
+ const paidAt=p=>Date.parse(p.captured_at||p.paid_at||p.created_at);
+ for(const b of bookings){
+ const id=b.user_id,at=Date.parse(b.created_at);
+ const metric={errors:[],paid:0,amount:0,attended:0,repeat:0,eligible:0,waiting:0};
+ won.set(b,metric);
+ if(!b._id||!id||!Number.isFinite(at)||at>now){metric.errors.push('Neúplná rezervácia');continue}
+ if(seen.has(b._id)){metric.errors.push('Duplicitná rezervácia');continue}seen.add(b._id);
+ if(!b.web_new)continue;
+ if(claimed.has(id)){metric.errors.push('Jeden účet viackrát označený ako nový');continue}claimed.add(id);
+ const docs=invoices.get(id)||[],transactions=(payments.get(id)||[]).filter(t=>['completed','refunded'].includes(t.status)&&+t.amount>0);
+ const paid=docs.filter(d=>d.type==='invoice'&&d.status==='paid'&&+d.total>0);
+ if(paid.some(d=>Date.parse(d.paid_at)<at)||transactions.some(t=>paidAt(t)<at)){metric.errors.push('Nový účet so skoršou úhradou');continue}
+ metric.eligible=1;const stop=Math.min(at+30*day,now);metric.waiting=+(now<at+30*day);
+ const visits=(users.get(id)||[]).filter(v=>/^Zumba®?$/i.test(v.class_name)&&v.attendance_status==='attended'&&!String(v.status).startsWith('cancelled')&&v.booking_date>=b.booking_date&&v.booking_date<=new Date(stop).toLocaleDateString('sv-SE',{timeZone:'Europe/Bratislava'}));
+ metric.attended=+!!visits.length;metric.repeat=+(unique(visits.map(v=>v.booking_date))>1);
+ if((refunds.get(id)||[]).length||docs.some(d=>d.type==='credit_note'||d.status==='credited')||transactions.some(t=>t.status==='refunded'))metric.errors.push('Vratka alebo dobropis na kontrolu');
+ if(transactions.some(t=>!Number.isFinite(paidAt(t))))metric.errors.push('Platba bez času');
+ const numbers=new Set();
+ for(const inv of paid){
+ const date=Date.parse(inv.paid_at);
+ if(!Number.isFinite(date)||!inv.number||inv.currency!=='EUR'){metric.errors.push('Neúplná faktúra alebo iná mena');continue}
+ if(date<at||date>stop)continue;
+ if(numbers.has(inv.number)){metric.errors.push('Rovnaké číslo faktúry dvakrát');continue}
+ numbers.add(inv.number);metric.paid=1;metric.amount+=Math.round(+inv.total*100)
+ }
+ const settled=transactions.filter(t=>paidAt(t)>=at&&paidAt(t)<=stop);
+ if(settled.some(t=>t.currency!=='EUR')||settled.reduce((n,t)=>n+Math.round(+t.amount*100),0)!==metric.amount)metric.errors.push('Platby a uhradené faktúry sa nezhodujú');
+ }
+ const labels=new Map(plans.map(p=>[p.code,p]));
+ const recognized=(x,p)=>p&&x.web_site===p.site&&x.web_code===p.code&&x.web_source==='meta'&&x.web_medium==='paid_social'&&/^\d{5,24}$/.test(x.web_id||'')&&Number.isFinite(Date.parse(x.web_click))&&Date.parse(x.created_at||x.at)-Date.parse(x.web_click)>=-300000&&Date.parse(x.created_at||x.at)-Date.parse(x.web_click)<=7*day+300000;
+ const records=[...bookings,...events,...leads],ids=by(records.filter(x=>x.web_id),'web_id');
+ const sum=(arr,key)=>arr.reduce((s,b)=>s+won.get(b)[key],0);
+ function stats(bs,es,ds){
+ const distinct=k=>unique(es.filter(e=>e.krok===k&&e.web_vid).map(e=>e.web_vid));
+ const views=new Set(es.filter(e=>e.krok==='lp_view'&&e.web_vid).map(e=>e.web_vid));
+ const measured=bs.filter(b=>b.web_vid);
+ const missing=measured.filter(b=>!views.has(b.web_vid)).length;
+ const gaps=measured.filter(b=>{const ar=linked.get(b._id)||[];return ar.length!==1||ar[0].web_site!==b.web_site||ar[0].web_vid!==b.web_vid||ar[0].web_code!==b.web_code||ar[0].web_id!==b.web_id}).length;
+ const orphan=es.filter(e=>e.krok==='booking_ok'&&!bs.some(b=>b._id===e.web_booking)).length;
+ const finance=[...new Set(bs.flatMap(b=>won.get(b).errors))];
+ return {booked:bs.length,newAccounts:bs.filter(b=>b.web_new).length,existing:bs.filter(b=>b.web_new===false).length,measured:measured.length,
+ leads:ds.length,views:views.size,forms:distinct('form_start'),submits:distinct('form_submit'),missing,gaps,orphan,finance,
+ cancelled:bs.filter(b=>b.status==='cancelled_studio').length,absent:bs.filter(b=>b.status!=='cancelled_studio'&&(b.status==='no_show'||b.attendance_status==='no_show')).length,
+ attended:sum(bs,'attended'),repeat:sum(bs,'repeat'),waiting:sum(bs,'waiting'),paid:sum(bs,'paid'),gross:sum(bs,'amount')/100,
+ rate:views.size&&!missing&&!gaps&&!orphan?round(100*unique(measured.map(b=>b.web_vid))/views.size):null}
+ }
+ const campaigns=plans.map(p=>{
+ const group=records.filter(x=>x.web_code===p.code);
+ const errors=[],notes=[];
+ const candidates=Array.from(new Set(group.filter(x=>recognized(x,p)).map(x=>x.web_id)));
+ const id=p.id||(candidates.length===1?candidates[0]:'');
+ if(candidates.length>1||p.id&&candidates.length&&candidates[0]!==p.id)errors.push('Viac ID pre ten istý kód');
+ if(group.some(x=>!recognized(x,p)))errors.push('Neúplný odkaz alebo nesprávny web');
+ if(id&&((ids.get(id)||[]).some(x=>x.web_code!==p.code||x.web_site!==p.site)||plans.some(x=>x.code!==p.code&&x.id===id)))errors.push('ID používa aj iná kampaň');
+ const adRows=id?ads.filter(x=>String(x.campaign_id)===id):[];
+ const match=x=>id&&x.web_id===id&&recognized(x,p);
+ const bs=bookings.filter(match),es=events.filter(match),ds=leads.filter(match),s=stats(bs,es,ds);
+ const pending=!id&&!group.length&&!ads.some(a=>a.campaign_name===p.title);
+ if(!pending){
+ if(!id)errors.push('Chýba jednoznačné ID kampane');
+ if(!adRows.length)errors.push('Chýbajú výdavky z Meta');
+ if(adRows.some(a=>typeof a.spend!=='number'||!Number.isFinite(a.spend)||a.spend<0||!/^\d{4}-\d\d$/.test(a.month)))errors.push('Neplatné výdavky');
+ if(unique(adRows.map(a=>a.month))!==adRows.length)errors.push('Výdavky sa v mesiaci opakujú');
+ if(adRows.some(a=>!Number.isFinite(Date.parse(a.synced_at))||Date.parse(a.synced_at)>now+300000)||adRows.length&&now-Math.max(...adRows.map(a=>Date.parse(a.synced_at)))>48*3600000)errors.push('Over poslednú synchronizáciu Meta');
+ const months=group.map(x=>new Date(x.web_click)).filter(d=>Number.isFinite(+d)).map(d=>d.toLocaleDateString('sv-SE',{timeZone:'Europe/Bratislava'}).slice(0,7));
+ if(months.some(m=>!adRows.some(r=>r.month===m)))errors.push('Chýba mesiac s návštevami');
+ if(adRows.length&&!s.views)errors.push('Bez zmeranej návštevy');
+ if(group.some(x=>!x.web_ad||!x.web_set))notes.push('Chýba ID reklamy alebo zostavy');
+ if(s.gaps||s.orphan||s.missing)notes.push('Rozdiel medzi návštevami a rezerváciami');
+ errors.push(...s.finance)
+ }
+ const spend=!pending&&!errors.length?round(adRows.reduce((n,r)=>n+r.spend,0)):null;
+ if(spend===0&&group.length)errors.push('Doteraz nulové výdavky');
+ const ready=spend>0&&!errors.length;
+ return {...p,id,...s,errors,notes,pending,spend:ready?spend:null,cac:ready&&s.paid?round(spend/s.paid):null,roas:ready?round(s.gross/spend):null,
+ perVisit:ready&&s.attended?round(spend/s.attended):null,perBooking:ready&&s.booked?round(spend/s.booked):null}
+ });
+ const summary=sites.map(site=>{
+ const filter=x=>x.web_site===site;
+ const bs=bookings.filter(filter),es=events.filter(filter),ds=leads.filter(filter);
+ const s=stats(bs,es,ds);
+ const campaignsForSite=campaigns.filter(c=>c.site===site&&!c.pending);
+ const totals=k=>campaignsForSite.reduce((n,c)=>n+c[k],0);
+ const totalSpend=totals('spend'),okay=totalSpend>0&&!campaignsForSite.some(c=>c.errors.length||c.spend==null)&&!s.finance.length;
+ const cac=okay&&totals('paid')>0?round(totalSpend/totals('paid')):null;
+ const roas=okay?round(totals('gross')/totalSpend):null;
+ return {site,...s,cac,roas,spend:okay?round(totalSpend):null,attributedPayers:totals('paid'),attributedRevenue:round(totals('gross')),unassigned:bs.filter(x=>!recognized(x,labels.get(x.web_code))||!campaigns.find(p=>p.code===x.web_code&&p.id===x.web_id)).length,
+ cities:venues.map(city=>({city,...stats(bs.filter(b=>b.class_location===city),[],ds.filter(r=>r.city===city))})),
+ unknown:records.filter(x=>filter(x)&&(x.web_code||x.web_id)&&!recognized(x,labels.get(x.web_code))).length}
+ });
+ return {at:db._at,summary,campaigns}
+}
+function htmlReport(template,data){
+ return template.replace('/*DATA*/',()=>JSON.stringify(data).replaceAll('<','\\u003c'))
+}
+const reportDb={_at:nowISO()};
+for(const t of ['bookings','rentals','funnel_events','payments','invoices','refunds','ad_stats'])reportDb[t]=await q.find(db[t],['rentals','funnel_events'].includes(t)?{web_version:2}:{});
+const out=vysledky(reportDb,[{"site":"idem","city":"Detva","slug":"detva","code":"start01-idem-detva","id":"","title":"START01 / Idem / Detva"},{"site":"fusion","city":"Detva","slug":"detva","code":"start01-fusion-detva","id":"","title":"START01 / Fusion / Detva"},{"site":"idem","city":"Zvolen","slug":"zvolen","code":"start01-idem-zvolen","id":"","title":"START01 / Idem / Zvolen"},{"site":"fusion","city":"Zvolen","slug":"zvolen","code":"start01-fusion-zvolen","id":"","title":"START01 / Fusion / Zvolen"},{"site":"idem","city":"Banská Bystrica","slug":"banska-bystrica","code":"start01-idem-banska-bystrica","id":"","title":"START01 / Idem / Banská Bystrica"},{"site":"fusion","city":"Banská Bystrica","slug":"banska-bystrica","code":"start01-fusion-banska-bystrica","id":"","title":"START01 / Fusion / Banská Bystrica"},{"site":"idem","city":"Brezno","slug":"brezno","code":"start01-idem-brezno","id":"","title":"START01 / Idem / Brezno"},{"site":"fusion","city":"Brezno","slug":"brezno","code":"start01-fusion-brezno","id":"","title":"START01 / Fusion / Brezno"}]);
+return res.type('html').send(htmlReport("<!doctype html><html lang=\"sk\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>Porovnanie webov · Fusion Academy</title>\n<style>\n*{box-sizing:border-box}body{font:16px/1.5 \"Segoe UI\",sans-serif;background:#f8f6f7;color:#271a2b;margin:0}main,header>div{max-width:1180px;width:92%;margin:auto}header{background:#28132c;color:white;padding:32px 0 42px}nav,.flex,.cols,.metrics{display:flex;align-items:center;gap:14px;flex-wrap:wrap}nav,.flex{justify-content:space-between}nav{font-size:14px;color:#ffbfd1}a{color:inherit;text-underline-offset:4px}h1,h2,h3{letter-spacing:-.04em;margin:0;line-height:1.16}h1{font-size:clamp(34px,4.6vw,57px);margin:28px 0 14px}h2{font-size:29px;margin:32px 0 16px}h3{font-size:24px;margin:0 0 22px}p{margin:8px 0}main{padding-bottom:65px}.box,.sheet{background:white;border:1px solid #eae2e9;border-radius:20px;padding:24px}.cols{align-items:stretch;gap:18px}.cols article{flex:1 1 400px;border-top:5px solid #ce1858}.cols article+article{border-color:#7353b7}.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:18px 0}.metrics b{font-size:38px;display:block;letter-spacing:-.05em}.metrics div{font-size:14px;color:#5d5060}.metrics div b{color:#28132c}.small,small{font-size:14px;color:#655666}.line{display:flex;justify-content:space-between;border-top:1px solid #eee6ed;padding:8px 0;gap:8px}.info{margin-top:-17px;background:#ffe5ef;color:#701039;border-radius:13px;padding:15px 20px;font-weight:600}.bad{color:#9e3715;background:#fff0df}.good{color:#126044;background:#daf7e6}.sheet{padding:0;overflow:auto}table{border-collapse:collapse;white-space:nowrap;width:100%;text-align:right}td,th{padding:13px;border-bottom:1px solid #eee5ef;font-size:15px}th{background:#eee9f0;font-weight:600}td:first-child,th:first-child{text-align:left}td:last-child{white-space:normal;min-width:132px}button,input,select{font:inherit;padding:11px 15px;border:1px solid #d5c6d3;border-radius:11px;background:white;color:#311930;max-width:100%}button{background:#b31248;color:white;cursor:pointer;border:none;font-weight:bold}button:disabled{opacity:.55}input{width:100%;margin:8px 0}label{display:block;font-weight:600;margin:12px 0}details{margin-top:22px}summary{cursor:pointer;font-weight:700;font-size:19px}li{margin:9px 0}#demo{background:#ffdf92;color:#3f1e15;font-weight:bold;padding:10px;text-align:center;position:sticky;top:0;z-index:5}#issues p{padding:10px 14px;border-radius:9px}.notice{border-left:4px solid #cb1750;padding:16px 20px;background:#fff5f9;margin-top:18px}#maker{margin-top:26px}#results{margin-bottom:20px}@media(max-width:600px){.box{padding:16px}.metrics{gap:7px}.metrics div b{font-size:28px}.metrics div{font-size:13px}h2{font-size:25px}td,th{font-size:14px}button{width:100%}}\n</style>\n<body><div hidden id=\"demo\">UKÁŽKOVÉ ČÍSLA · VYMYSLENÉ ÚDAJE</div>\n<header><div><nav><b>FUSION ACADEMY　 /　 START 01</b><span id=\"time\"></span><a id=\"hist\" href=\"historia.html\">Pôvodná kampaň ↗</a></nav>\n<h1>Ktorý web privádza klientky?</h1><p>Od rezervácie po prvú úhradu za 30 dní. Nové výsledky sú oddelené od histórie školy.</p></div></header>\n<main><div class=\"info\" id=\"status\"></div>\n<h2>Obe rezervačné stránky</h2><section class=\"cols\" id=\"compare\"></section>\n<p class=\"small\">CAC a ROAS vychádzajú len z platených kampaní s priradeným ID. Všetky rezervácie zahŕňajú aj tie bez reklamného merania. Návštevy sú jedinečné prehliadače s povoleným meraním. Dopyt na iný termín sa počíta samostatne. Porovnávame nový web s pôvodnou stránkou prvej hodiny v aplikácii Fusion Academy.</p>\n<h2>Kontrola údajov</h2><div class=\"box\" id=\"issues\"></div>\n<div class=\"flex\"><h2>Platené kampane</h2><select id=\"city\" aria-label=\"Mesto kampane\"><option value=\"\">Všetky mestá</option></select></div>\n<div class=\"sheet\"><table><thead><tr><th>Web a cieľové mesto</th><th>Reklama</th><th>Rezervácie</th><th>Prišli</th><th>Zaplatili</th><th>Tržby</th><th>CAC</th><th>ROAS</th><th>Stav</th></tr></thead><tbody id=\"results\"></tbody></table></div>\n<p class=\"small\">CAC ukazuje cenu reklamy na novú platiacu klientku. ROAS je pomer priradených hrubých tržieb ku cene reklamy. Pomlčka znamená, že výsledok zatiaľ nemožno vypočítať. Pri neúplných 30 dňoch sa výsledok môže meniť.</p>\n<details class=\"box\"><summary>Kde ženy prestanú pokračovať?</summary><div class=\"sheet\"><table><thead><tr><th>Web a cieľové mesto</th><th>Návštevy</th><th>Vypĺňanie</th><th>Odoslanie</th><th>Rezervovali</th><th>Konverzia</th><th>€ za rezerváciu</th><th>€ za účasť</th></tr></thead><tbody id=\"steps\"></tbody></table></div><p class=\"small\">Konverzia je percento prehliadačov, z ktorých prišla aspoň jedna úspešná rezervácia. Jedna návštevníčka môže používať viac prehliadačov.</p></details>\n<details class=\"box\"><summary>Skutočné mestá rezervácií</summary><div class=\"sheet\"><table><thead><tr><th>Web a sála</th><th>Rezervácie</th><th>Škola zrušila</th><th>Neprišli</th><th>Nové účty</th><th>Prišli</th><th>Vrátili sa</th><th>Zaplatili</th></tr></thead><tbody id=\"towns\"></tbody></table></div><p>Miesto v rozvrhu sa môže líšiť od mesta reklamy. Neúčasť počítame iba pri výslovnom označení v dochádzke.</p></details>\n<section id=\"maker\" class=\"box\"><h3>Odkaz pre jednu reklamnú kampaň</h3>\n<p>Pre každý web a mesto vytvor samostatnú kampaň v Meta Ads. Najprv vyber kombináciu a zadaj číselné ID kampane z Meta. Tieto odkazy sú určené až na schválené spustenie.</p>\n<label>Web a mesto <select id=\"plan\"></select></label>\n<label>Číselné ID kampane v Meta Ads<input inputmode=\"numeric\" id=\"campaign\" placeholder=\"Vlož ID kampane\"></label>\n<p id=\"hint\" role=\"status\"></p><input readonly id=\"link\" aria-label=\"Odkaz pre reklamu\"><button id=\"copy\" disabled>Kopírovať odkaz</button>\n<p class=\"small\">Po vytvorení reklamy over, že Meta nahradila {{ad.id}} a {{adset.id}} číslami. Ak ID kampane chýba pri všetkých návštevách, doplň ho do zoznamu kampaní aj ručne. Toto pole slúži len na tvorbu odkazu.</p></section>\n<details class=\"box\"><summary>Čo presne meriame?</summary><ul>\n<li>Prvá hodina cez IdemTancovat.sk a označená porovnávacia verzia pôvodného formulára v aplikácii. Bežné kontakty z hlavnej stránky, pokusy o odoslanie a návštevy aplikácie sa nerátajú ako nové klientky.</li>\n<li>Nový účet znamená registráciu vytvorenú pri rezervácii. Prišli, vrátili sa a zaplatili sledujeme iba pri týchto účtoch. Jeden účet sa započíta do jednej kampane. Dochádzku sledujeme od objednaného termínu do 30. dňa od rezervácie vrátane náhradných hodín. Návrat znamená ďalší deň s účasťou.</li>\n<li>Po povolení merania berieme posledný označený príchod za sedem dní na danom webe. Pri prechode medzi zariadeniami, odmietnutí súhlasu alebo chýbajúcom kóde neprideľujeme náklady odhadom.</li>\n<li>Tržby sú uhradené faktúry v eurách za všetky produkty nových účtov počas prvých 30 dní. Súčet porovnávame s dokončenými platbami podľa účtu. Hotovosť bez zápisu systém nevidí. Vratky, dobropisy alebo rozdiely treba preveriť.</li>\n<li>Výdavky vychádzajú zo synchronizovaných mesačných súm Meta od začiatku danej kampane. Nová kampaň musí mať vlastné ID v eurovom reklamnom účte. Po zmene názvu je rozhodujúce ID. Vlastný report sa môže líšiť od atribúcie Meta.</li>\n<li>Porovnávaj rovnaké mestá, obdobie, ponuku, publikum a kreatívu. Pri malých počtoch a neúplných 30 dňoch ešte nerob záver, ktorý web vyhral.</li>\n</ul></details></main>\n<script>\nconst data=/*DATA*/,q=s=>document.querySelector(s),fmt=n=>n==null?'—':n.toLocaleString('sk-SK',{maximumFractionDigits:2}),money=n=>n==null?'—':fmt(n)+' €',names={idem:'IdemTancovat.sk',fusion:'Fusion Academy'};\nconst live=location.protocol!=='file:';\nq('#maker').hidden=!!data.demo;q('#hist').hidden=live||data.demo;q('#demo').hidden=!data.demo;\nq('#time').textContent=data.demo?'Test na vymyslených údajoch':(live?'Aplikácia · ':'Záloha · ')+new Date(data.at).toLocaleString('sk-SK',{timeZone:'Europe/Bratislava'});\nfunction add(tag,parent,txt,cls=''){let el=document.createElement(tag);el.className=cls;el.textContent=txt;parent.append(el);return el}\nconst issues=[];\nfor(const s of data.summary){\n const name=names[s.site],card=add('article',q('#compare'),'','box');add('h3',card,name);\n const m=add('div',card,'','metrics');\n for(const [text,n] of [['Rezervácie',s.booked],['Nové účty',s.newAccounts],['Zaplatili',s.paid]])add('b',add('div',m,text),fmt(n));\n for(const [text,n] of [['Výdavky na reklamu',money(s.spend)],['CAC z reklám',money(s.cac)],['ROAS z reklám',s.roas==null?'—':fmt(s.roas)+'×'],['Dopyty na iný termín',s.leads],['Existujúce účty',s.existing],['Prišli na hodinu',s.attended],['Prišli znova',s.repeat],['Bez priradenej kampane',s.unassigned],['Tržby z nových účtov',s.finance.length?'Overiť':money(s.gross)]]){\n const row=add('div',card,'','line');add('span',row,text);add('b',row,n)}\n add('p',card,'Meranie povolené pri '+s.measured+' z '+s.booked+' rezervácií. Na ukončenie 30 dní ešte čakáme pri '+s.waiting+' účtoch.','small');\n for(const [n,msg] of [[s.gaps,'Rezervácie s chýbajúcou alebo duplicitnou udalosťou'],[s.orphan,'Udalosti bez rezervácie'],[s.missing,'Rezervácie bez zmeranej návštevy'],[s.unknown,'Záznamy s neznámou alebo chybnou kampaňou']])if(n)issues.push(name+' · '+msg+' ('+n+')');\n s.finance.forEach(x=>issues.push(name+' · '+x))\n}\nfor(const p of data.campaigns)for(const issue of [...p.errors,...p.notes])issues.push(p.title+' · '+issue);\nconst started=data.summary.some(s=>s.booked||s.views||s.leads)||data.campaigns.some(p=>!p.pending);\nq('#status').textContent=issues.length?'Najskôr skontroluj označené rozdiely.':started?'Porovnanie od začiatku nového merania':'Čistý štart · zatiaľ neprišli žiadne dáta z nového merania.';\nif(!live&&!data.demo&&Date.now()-Date.parse(data.at)>48*3600000)issues.unshift('Záloha je staršia ako 48 hodín. Obnov prehľad z novších údajov.');\nfor(const issue of new Set(issues))add('p',q('#issues'),issue,'bad');\nif(!issues.length)add('p',q('#issues'),started?'V spracovaných záznamoch sme nenašli rozdiel. Pokrytie merania skontroluj aj podľa počtu nepriradených rezervácií.':'Zatiaľ nemáme čo porovnať. Po prvej návšteve overíme, či sa záznamy dajú spojiť s kampaňou.');\nfunction table(id,rows){const t=q(id);t.replaceChildren();for(const cells of rows){let row=t.insertRow();for(const v of cells)row.insertCell().textContent=v}}\nfor(const name of new Set(data.campaigns.map(p=>p.city)))q('#city').add(new Option(name,name));\nfunction draw(){\n const list=data.campaigns.filter(p=>!q('#city').value||q('#city').value===p.city);\n const name=p=>(p.site==='idem'?'Idem':'Fusion')+' · '+p.city;\n table('#results',list.map(p=>[name(p),money(p.spend),p.booked,p.attended,p.paid,p.finance.length?'Overiť':money(p.gross),money(p.cac),p.roas==null?'—':fmt(p.roas)+'×',p.pending?'Čaká na štart':p.errors.length?'Overiť údaje':p.waiting?'Priebežné':'Spracované']));\n table('#steps',list.map(p=>[name(p),p.views,p.forms,p.submits,p.booked,p.rate==null?'—':fmt(p.rate)+' %',money(p.perBooking),money(p.perVisit)]))\n}\nq('#city').onchange=draw;draw();\ntable('#towns',data.summary.flatMap(s=>s.cities.map(c=>[names[s.site]+' · '+c.city,c.booked,c.cancelled,c.absent,c.newAccounts,c.attended,c.repeat,c.paid])));\ndata.campaigns.forEach((p,i)=>q('#plan').add(new Option(p.title,i)));\nfunction link(reset){\n const p=data.campaigns[+q('#plan').value];if(reset)q('#campaign').value=p.id;\n const id=q('#campaign').value.trim();\n let err=!/^\\d{5,24}$/.test(id)?'Zadaj platné číselné ID.':p.id&&p.id!==id?'Táto kombinácia už používa iné ID.':data.campaigns.some(c=>c.id===id&&c.code!==p.code)?'Toto ID už používa iná kampaň.':'';\n q('#copy').disabled=!!err;q('#hint').textContent=err||'Pripravené pre '+p.title;\n const base=p.site==='idem'?'https://idemtancovat.sk/'+p.slug+'.html?':'https://app.fusionacademy.sk/prva-hodina?porovnanie=1&city='+p.slug+'&';\n q('#link').value=err?'':base+'utm_source=meta&utm_medium=paid_social&utm_campaign='+p.code+'&utm_id='+id+'&utm_content={{ad.id}}&utm_term={{adset.id}}'\n}\nq('#plan').onchange=()=>link(true);q('#campaign').oninput=()=>link(false);link(true);\nq('#copy').onclick=async()=>{q('#link').select();try{await navigator.clipboard.writeText(q('#link').value);q('#hint').textContent='Odkaz je skopírovaný.'}catch{q('#hint').textContent='Stlač Ctrl+C na skopírovanie odkazu.'}};\n</script></body></html>\n\r\n",out));
+}catch{return res.status(503).send('Údaje sa nepodarilo overiť. Skús načítať prehľad znova.')}});
 app.get('/api/admin/marketing/stats', adminAuth, async(req,res)=>{
   try {
     const users=(await q.find(db.users,{is_admin:{$ne:true}})).filter(u=>u.user_type!=='trainer' && !u.is_child);
@@ -27862,19 +28081,20 @@ const rlFunnel = rateLimit({max:300, windowMs:60*60*1000, message:'Priveľa pož
 app.post('/api/funnel', rlFunnel, async(req,res)=>{
   try{
     const krok=String((req.body&&req.body.krok)||'').slice(0,30);
-    if(!FUNNEL_KROKY.has(krok)) return res.status(204).end();
+    if((req.idem||req.freshControl)&&(!/^[a-f0-9-]{36}$/.test(req.body.event_id||'')||['booking_ok','register_ok','trial_ok'].includes(krok)))return res.sendStatus(400);
+ if(!FUNNEL_KROKY.has(krok)) return res.status(204).end();
     const stranka=String((req.body&&req.body.stranka)||'').split('?')[0].slice(0,80);
     const m=(req.body&&req.body.meta&&typeof req.body.meta==='object') ? req.body.meta : {};
     const meta={}; for(const k of ['city','dovod','pole','termin','sekundy','hlbka','pocet','volne','z','skupina']) if(m[k]!=null) meta[k]=String(m[k]).slice(0,80);
     await zapisKrok(req, krok, {stranka:stranka||null, meta:Object.keys(meta).length?meta:null});
-  }catch(e){}
+  }catch(e){if(req.idem||req.freshControl)return res.sendStatus(503)}
   res.status(204).end();
 });
 // Stránka landingu si vypýta režim (skúška zapnutá? s kartou alebo bez?) — cookie A/B sa nastaví tu
 app.get('/api/landing/config', async(req,res)=>{
   try{
     const skuska=await skuskaZapnuta();
-    res.json({ ok:true, prvy_tyzden:skuska, trial_days:SKUSKA.dni, trial_price:MEMBERSHIP_PLANS[SKUSKA.plan].price,
+    res.json({ ok:true, ...(req.idem?{idem_bridge:2}:{}), prvy_tyzden:skuska, trial_days:SKUSKA.dni, trial_price:MEMBERSHIP_PLANS[SKUSKA.plan].price,
       variant: skuska ? await landingVariant(req,res) : null });
   }catch(e){ res.status(500).json({error:e.message}); }
 });
@@ -28068,7 +28288,16 @@ app.get('/reset-heslo', (req,res)=>res.sendFile(path.join(__dirname,'public','re
 // Od 19. 9. landing beží aj s prvým týždňom zadarmo (mesto, termíny, krátky formulár, skúška).
 app.get('/prva-hodina', async(req,res)=>{
   try{ if(await skuskaZapnuta()) await landingVariant(req,res); }catch(e){}
-  res.sendFile(path.join(__dirname,'public','prva-hodina.html'));
+
+ if(req.query.porovnanie==='1'){
+   let html=fs.readFileSync(path.join(__dirname,'public','prva-hodina.html'),'utf8');
+   if(!html.includes('<script src="/fa-track.js"></script>')||!html.includes('booking_date:PICK.date,attribution})'))return res.sendStatus(503);
+   html=html.replace('<script src="/fa-track.js"></script>',()=>'<script>'+"'use strict';\n// Rovnaké 7-dňové pravidlo pre oba vstupy. Čítať iba po povolení merania.\nfunction idemClick(query,storage,clock=Date.now()){\n let prior;\n try{prior=JSON.parse(storage.getItem('fresh.click'))}catch{}\n const current={};\n for(const k of ['utm_source','utm_campaign','utm_medium','utm_content','utm_term','utm_id','gclid','fbclid']){\n const value=query.get(k);\n if(value&&/^[\\p{L}\\d +_.-]{1,180}$/u.test(value))current[k]=value;\n }\n if(query.has('utm_campaign')||query.has('utm_id')||Object.keys(current).length){\n const data={...current,click_at:new Date(clock).toISOString()};\n try{storage.setItem('fresh.click',JSON.stringify({data,exp:clock+7*864e5}))}catch{}\n return data\n }\n return prior?.exp>clock?prior.data:{}\n}\nfunction idemStorage(){\n try{return window.localStorage}catch{return null}\n}\nfunction idemVisit(store){\n let prior;\n try{prior=JSON.parse(store.getItem('fresh.visit'))}catch{}\n const visit=prior?.exp>Date.now()?prior.id:crypto.randomUUID();\n try{store.setItem('fresh.visit',JSON.stringify({id:visit,exp:Date.now()+90*864e5}))}catch{}\n return visit\n}\nfunction idemForget(){\n for(const key of ['fresh.visit','fresh.click'])try{localStorage.removeItem(key)}catch{}\n}\nif(typeof module!=='undefined')module.exports={idemClick,idemVisit};\r\n\n// Iba kontrolná verzia pôvodného landingu v aplikácii.\n(()=>{\n const qs=new URLSearchParams(location.search);\n let data={},opted=false,store=idemStorage();\n const write=(k,v)=>{try{store.setItem('fresh.'+k,JSON.stringify(v))}catch{}};\n const read=k=>{try{return JSON.parse(store.getItem('fresh.'+k))}catch{return null}};\n async function event(body){\n for(const ms of [0,850,2400]){\n if(ms)await new Promise(r=>setTimeout(r,ms));\n if(!opted)return;\n try{const r=await fetch('/api/funnel',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),keepalive:true});if(r.ok||r.status===400)return}catch{}\n }\n }\n const sent=new Set();\n window.faKrok=(krok,m)=>{\n if(!opted||sent.has(krok))return;sent.add(krok);\n const meta={};for(const k of ['city','termin','volne','pocet','pole'])if(m?.[k]!=null)meta[k]=m[k];\n event({krok,meta,stranka:'/prva-hodina',event_id:crypto.randomUUID(),fresh_control:true,attribution:data})\n };\n window.freshData=()=>data;\n function decide(ok){\n const old=data.vid;\n document.getElementById('fa-choice')?.remove();\n opted=ok;write('consent',{ok,exp:Date.now()+90*864e5});\n if(!ok){data={};idemForget();if(old){write('pending',old);revoke(old)}return}\n data={...idemClick(qs,store),vid:idemVisit(store),landing:'https://app.fusionacademy.sk/prva-hodina'};\n window.faKrok('lp_view')\n }\n async function revoke(vid){\n try{const r=await fetch('/api/idem/revoke',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({fresh_control:true,attribution:{vid},vid})});if(r.ok)write('pending',null)}catch{}\n }\n function options(){\n if(document.getElementById('fa-choice'))return;\n const el=document.createElement('aside');el.id='fa-choice';\n el.style.cssText='position:fixed;inset:auto 4% 12px;max-width:980px;margin:auto;background:white;color:#281633;padding:18px;border-radius:20px;box-shadow:0 6px 45px #260b2640;font:15px/1.5 system-ui;z-index:10000';\n el.innerHTML='Môžeme na 90 dní povoliť meranie návštev, rezervácií a nákupov aj cez Meta? Zdroj návštevy si pamätáme 7 dní. Rezervácia funguje aj bez merania. <a style=\"color:#831743\" href=\"https://fusionacademy.sk/ochrana-sukromia\" target=\"_blank\" rel=\"noopener\">Viac</a><br>';\n for(const ok of [false,true]){const btn=document.createElement('button');btn.textContent=ok?'Povoliť meranie':'Len nevyhnutné';btn.style.cssText='cursor:pointer;color:#ab1344;background:white;border:1px solid;border-radius:30px;font-weight:bold;padding:10px;margin:6px 5px 0 0';btn.onclick=()=>decide(ok);el.append(btn)}\n document.body.append(el)\n }\n document.addEventListener('DOMContentLoaded',()=>{\n const btn=document.createElement('button');btn.textContent='Nastavenia merania';btn.style.cssText='display:block;margin:20px auto;padding:10px';btn.onclick=options;document.body.append(btn);\n if(read('pending'))revoke(read('pending'));\n const c=read('consent');if(c?.exp>Date.now())decide(c.ok);else options()\n })\n})();\r\n"+'</script>')
+      .replace('booking_date:PICK.date,attribution})','booking_date:PICK.date,fresh_control:true,attribution:{...window.freshData(),event_id_registration:attribution.event_id_registration,event_id_lead:attribution.event_id_lead,event_id_schedule:attribution.event_id_schedule}})')
+      .replace('history.replaceState(null,','if(false) history.replaceState(null,');
+   res.set('Cache-Control','private, no-store');return res.type('html').send(html)
+ }
+res.sendFile(path.join(__dirname,'public','prva-hodina.html'));
 });
 // Detský landing (18. 10.) — reklama na Zumba Kids nemala kam viesť, dospelý landing deti filtruje.
 app.get('/prva-hodina-kids', (req,res)=>res.sendFile(path.join(__dirname,'public','prva-hodina-kids.html')));
@@ -28931,13 +29160,13 @@ async function sendFirstClassDayReminder(bk){
     const first=(u.name||'').split(' ')[0];
     // Presné detaily hodiny, ktorú si bookla: adresa štúdia + trénerka
     let addr='', inst='';
-    try{ const cls=await q.one(db.classes,{_id:bk.class_id}); if(cls){ addr=cls.address||''; inst=cls.instructor||''; } }catch(e){}
+    try{ const cls=await q.one(db.classes,{_id:bk.class_id}); if(cls){ addr=cls.address||''; inst=bk.idem_web?await idemTrener(cls,bk.booking_date):cls.instructor||''; } }catch(e){}
     const body=`
       <p>Ahoj <b>${first}</b>,</p>
       <p><b>dnes je tvoj deň</b> — čaká ťa tvoja prvá hodina! 🎉</p>
       <div style="border:1px solid #C9A84C55;border-radius:12px;padding:16px 18px;margin:14px 0">
         <div style="font-size:16px;font-weight:800;color:#C9A84C">${bk.class_emoji||'💃'} ${bk.class_name}</div>
-        <div style="color:#ccc;margin-top:6px">🕐 Dnes o <b>${bk.class_time_start||''}</b>${bk.class_time_end?'–'+bk.class_time_end:''}<br>📍 <b>${bk.class_location||''}</b>${addr?' · '+addr:''}${inst?`<br>🎓 Trénerka: <b>${inst}</b>`:''}</div>
+        <div style="color:#ccc;margin-top:6px">🕐 Dnes o <b>${bk.class_time_start||''}</b>${bk.class_time_end?'–'+bk.class_time_end:''}<br>📍 <b>${bk.class_location||''}</b>${addr?' · '+addr:''}${inst?`<br>🎓 Hodinu vedie <b>${inst}</b>`:''}</div>
         ${addr?`<div style="margin-top:8px"><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr+', '+(bk.class_location||''))}" style="color:#C9A84C;font-size:13px;text-decoration:none">🗺️ Otvoriť v mapách →</a></div>`:''}
       </div>
       <p><b>Čo si priniesť?</b> Úplne stačí:</p>

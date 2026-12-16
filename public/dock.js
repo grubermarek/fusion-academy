@@ -92,6 +92,8 @@ html[data-theme="aurora"] #fa-role-menu a:hover,html[data-theme="aurora"] #fa-ro
 
 function currentKey(){
   const p = location.pathname;
+  if (p==='/client-dashboard'&&location.hash==='#bookSection')return 'book';
+  if (p==='/obchod'||p==='/pricing'||p==='/shop')return 'shop';
   if (p.startsWith('/u/')) return 'prof';
   if (p.startsWith('/community')) return 'comm';
   if (p.startsWith('/support')) return 'help';
@@ -153,6 +155,7 @@ async function build(){
     btn.addEventListener('click', e=>{ e.stopPropagation(); place(); menu.classList.toggle('on'); });
     document.addEventListener('click', e=>{ if(!menu.contains(e.target) && e.target!==btn) menu.classList.remove('on'); });
   }
+  const script=document.createElement('script');script.src='/fa-guide.js';script.onload=()=>window.faGuide?.(me,dock);document.head.appendChild(script);
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build);
