@@ -8,12 +8,35 @@
 <style>
 :root{--gold:#C9A84C;--gold-lt:#E7C878;--cream:#EAE3D5;--muted:#9d9788;--card:#1a1712;--line:#2e2a20;--ok:#8bc34a;--err:#ff8a80}
 *{box-sizing:border-box}
-body{background:#12100a;color:var(--cream);font-family:'Inter',system-ui,-apple-system,sans-serif;margin:0;
-  min-height:100dvh;line-height:1.6;padding:24px 16px 60px}
-.wrap{max-width:540px;margin:0 auto}
+body{color:var(--cream);font-family:'Inter',system-ui,-apple-system,sans-serif;margin:0;
+  min-height:100dvh;line-height:1.6;padding:24px 16px 60px;
+  background:
+    radial-gradient(90% 55% at 50% -8%, rgba(29,66,43,.60) 0%, rgba(18,16,10,0) 62%),
+    radial-gradient(60% 40% at 108% 6%, rgba(201,168,76,.14) 0%, rgba(18,16,10,0) 60%),
+    #12100a;
+  background-attachment:fixed}
+.lights{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.45;
+  background:
+    radial-gradient(circle at 8% 14%,  rgba(255,221,150,.55) 0 2px, transparent 3px),
+    radial-gradient(circle at 84% 9%,  rgba(255,221,150,.45) 0 3px, transparent 4px),
+    radial-gradient(circle at 23% 44%, rgba(255,221,150,.30) 0 2px, transparent 3px),
+    radial-gradient(circle at 92% 38%, rgba(255,221,150,.35) 0 2px, transparent 3px),
+    radial-gradient(circle at 60% 72%, rgba(255,221,150,.28) 0 2px, transparent 3px);
+  animation:blik 6s ease-in-out infinite alternate}
+@keyframes blik{from{opacity:.25}to{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.lights{animation:none;opacity:.35}}
+.wrap{max-width:540px;margin:0 auto;position:relative;z-index:1}
+/* Obrázok je tu len na to, aby bolo hneď jasné, že je to tá istá poukážka ako v maili.
+   Nesmie odtlačiť kód a tlačidlo pod okraj obrazovky — preto je malý. */
+.obrazok{display:block;width:100%;max-width:168px;margin:0 auto 6px;border-radius:12px;
+  border:1px solid rgba(201,168,76,.35);box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.ucet{background:rgba(201,168,76,.10);border:1px solid rgba(201,168,76,.35);border-radius:10px;
+  padding:10px 12px;font-size:.9rem;color:#e8e2d4;margin-bottom:14px}
+.ucet b{color:#fff}
 a{color:var(--gold)}
 h1{font-size:1.55rem;color:#fff;margin:10px 0 8px;line-height:1.25}
 .kicker{color:var(--gold);font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.lead{color:#ddd6c6;font-size:1rem;margin:0 0 4px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin:16px 0}
 label{display:block;font-size:.88rem;color:#cfc7b6;font-weight:700;margin-bottom:6px}
 input{width:100%;padding:15px 14px;background:#0f0d08;border:1px solid var(--line);border-radius:10px;color:#fff;
@@ -39,9 +62,14 @@ input[aria-invalid="true"]{border-color:var(--err)}
 </style>
 </head>
 <body>
+<div class="lights" aria-hidden="true"></div>
 <div class="wrap">
+  <img class="obrazok" id="obr" src="/img/poukazka-vianoce.jpg" alt=""
+       width="168" height="168" decoding="async">
   <p class="kicker">Darčeková poukážka</p>
   <h1 id="h1">Uplatniť poukážku</h1>
+  <p class="lead" id="lead">Zadaj kód z darčekového e-mailu a vstupy ti hneď pripíšeme na konto.
+    Potom sa už len prihlásiš na hodinu v rozvrhu.</p>
   <div id="app"><p class="state">Načítavam…</p></div>
 </div>
 <script>
@@ -58,10 +86,17 @@ async function boot(){
   try{ const me = await api('/api/me'); ME = me && me.id ? me : null; }catch(e){ ME = null; }
   formular();
   if(KOD0){ $('#kod').value = KOD0; over(); }
+  else { try{ $('#kod').focus({preventScroll:true}); }catch(e){} }
 }
 
 function formular(){
+  // Kto je prihlásený: bez toho človek nevie, komu sa vstupy pripíšu — a po kliknutí
+  // z mailu sa mu otvorí appka, v ktorej „nevie, čo ďalej" (Marek, 16. 12. 2026).
+  const ucet = ME
+    ? `<p class="ucet">Prihlásené konto: <b>${esc(ME.name || ME.email || '')}</b> — vstupy pripíšeme sem.</p>`
+    : `<p class="ucet">Vstupy sa pripisujú na konto v aplikácii. Ak ho ešte nemáš, vytvoríš si ho pri prihlásení za minútu.</p>`;
   $('#app').innerHTML = `
+    ${ucet}
     <div class="card">
       <label for="kod">Kód z e-mailu</label>
       <input id="kod" inputmode="latin" autocapitalize="characters" autocomplete="off" spellcheck="false"
@@ -84,6 +119,15 @@ function formular(){
   $('#kod').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); $('#go').click(); } });
 }
 
+// Keď kód prejde, tlačidlo býva na mobile pod okrajom obrazovky — človek vidí len
+// appku a nevie, čo ďalej. Preto ho sem posunieme.
+function ukazTlacidlo(){
+  try{
+    $('#go').scrollIntoView({block:'center',
+      behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'});
+  }catch(e){}
+}
+
 function hlaska(t, typ){ const m = $('#msg'); m.textContent = t || ''; m.className = 'msg' + (typ ? ' ' + typ : ''); }
 
 async function over(){
@@ -95,7 +139,14 @@ async function over(){
   if(!d || d.status >= 500) return hlaska('Kód sa nepodarilo overiť. Skús to prosím znova.', 'err');
   if(!d.platna){
     $('#kod').setAttribute('aria-invalid','true');
-    return hlaska(d.text || 'Tento kód sa uplatniť nedá.', 'err');
+    hlaska(d.text || 'Tento kód sa uplatniť nedá.', 'err');
+    // Nestačí povedať „nejde to" — treba povedať, čo s tým ďalej.
+    $('#detail').innerHTML = `
+      <p class="hint" style="margin-top:10px">Skontroluj, či máš prepísaný <b style="color:#fff">celý kód</b>
+        z darčekového e-mailu (má tvar FA-XXXX-XXXX). Ak to stále nejde, zavolaj nám na
+        <a href="tel:+421904315151">0904 31 51 51</a> alebo napíš na
+        <a href="mailto:ahoj@fusionacademy.sk">ahoj@fusionacademy.sk</a> — vybavíme to za teba.</p>`;
+    return;
   }
   hlaska('Kód je platný. 🎁', 'ok');
   $('#detail').innerHTML = `
@@ -111,10 +162,12 @@ async function over(){
     $('#go').dataset.stav = 'login';
     $('#go').dataset.kod = d.kod;
     $('#go').textContent = 'Prihlásiť sa a pripísať vstupy';
+    ukazTlacidlo();
     return;
   }
   $('#go').dataset.stav = 'uplatnit';
   $('#go').textContent = 'Pripísať ' + d.entries + ' vstupov na moje konto';
+  ukazTlacidlo();
 }
 
 // Po prihlásení / registrácii sa appka vráti presne sem aj s kódom (index.html → faPoPrihlaseni)
