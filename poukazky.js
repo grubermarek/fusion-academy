@@ -96,7 +96,8 @@ module.exports = function mountPoukazky(ctx){
     return `<!doctype html><html lang="sk"><body style="margin:0;background:#0a0a0a;font-family:Arial,Helvetica,sans-serif">
       <div style="max-width:600px;margin:0 auto;background:#111;padding:28px">
         <div style="font-size:22px;color:#fff;font-weight:700;letter-spacing:.5px">FUSION <span style="color:#C9A84C">ACADEMY</span></div>
-        <div style="margin:22px 0 8px;color:#C9A84C;font-size:13px;letter-spacing:.12em">DARČEKOVÁ POUKÁŽKA</div>
+        <img src="${base()}/img/poukazka-vianoce.jpg" width="544" alt="Darčeková poukážka Fusion Academy — ${VSTUPY} vstupov na zumbu za ${eur(CENA)} €"
+             style="display:block;width:100%;max-width:544px;height:auto;border:0;border-radius:14px;margin:20px 0 18px">
         <h1 style="color:#fff;font-size:24px;margin:0 0 14px">${nadpis}</h1>
         ${uvod}
         ${venovanie}
