@@ -116,6 +116,19 @@ const zaplat = (kod, evt) => j('/api/stripe/webhook', { method: 'POST', body: {
     ok('a je na kupujúceho', fa[0] && fa[0].client_email === 'qa.pk.peter@qa-biz.local', JSON.stringify(fa[0] && fa[0].client_email));
     ok('mail obdarovanej neodišiel druhýkrát', maily().filter(m => m.to === 'qa.pk.dana@qa-biz.local').length === 1);
 
+    console.log('\n4b) Predaj je vidieť v Peniazoch:');
+    const admP = {};
+    await j('/api/login', { method: 'POST', body: { email: 'qa.pk.admin@qa-biz.local', password: 'Heslo123!' } }, admP);
+    const pred = (await j('/api/admin/predaje', {}, admP)).d || {};
+    const riadky = (pred.rows || pred.predaje || pred.items || []).filter(r => /poukážka/i.test(r.what || ''));
+    ok('poukážka je v zozname predajov', riadky.length === 1, 'n=' + riadky.length + ' ' + JSON.stringify(Object.keys(pred)));
+    ok('so sumou 80 €', riadky[0] && +riadky[0].a === 80, JSON.stringify(riadky[0] && riadky[0].a));
+    ok('pod menom kupujúceho', riadky[0] && /Peter/.test(riadky[0].who && riadky[0].who.name || ''), JSON.stringify(riadky[0] && riadky[0].who));
+    ok('a s dokladom v riadku', riadky[0] && riadky[0].invoice && riadky[0].invoice.number, JSON.stringify(riadky[0] && riadky[0].invoice));
+    const platby = rd('payments.db').filter(x => x.ref_type === 'poukazka');
+    ok('platba zo Stripe už nevisí ako nedokončená', platby.every(x => x.status === 'completed'), JSON.stringify(platby.map(x => x.status)));
+    ok('a neráta sa do tržby druhýkrát', platby.every(x => x.accounting_skip === true), JSON.stringify(platby.map(x => x.accounting_skip)));
+
     console.log('\n5) Uplatnenie:');
     const dana = {};
     ok('obdarovaná sa prihlási', (await j('/api/login', { method: 'POST', body: { email: 'qa.pk.dana@qa-biz.local', password: 'Heslo123!' } }, dana)).status === 200);

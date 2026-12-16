@@ -15622,6 +15622,17 @@ async function revenueEvents(opts){
     ...trans('single_entry','entries', t=>t.note||'Jednorazový vstup'),
     ...trans('private_lesson','private', t=>t.note||'Súkromná hodina'),
     ...trans('event_ticket','events', t=>t.note||'Vstupenky'),
+    // Darčekové poukážky: kupujúci nemusí mať u nás účet, preto meno aj kontakt sedia
+    // na transakcii a nie na user_id. Bez tohto riadku predaj poukážky nebol ani
+    // v Predajoch, ani v tržbe (16. 12. 2026).
+    ...tr.filter(t=>t.type==='poukazka' && +t.amount>0 && !t.commission_only && ok(t.user_id))
+      .map(t=>{ const u = t.user_id ? uMap[t.user_id] : podlaMailu[String(t.client_email||'').toLowerCase()];
+        const d=denTx(t);
+        return { id:t._id, d, a:+t.amount||0, cat:'passes', src:'app',
+          who:{ id:u?u._id:null, name:(u&&(u.name||u.email))||t.client_name||t.user_name||'—',
+                email:(u&&u.email)||t.client_email||'' },
+          what:t.note||'Darčeková poukážka', method:t.payment_method||'karta', kanal:'poukážky',
+          invoice: fak(najdiFakturu(u&&u._id, t.client_email, t.amount, d)) }; }),
     // Mesačná obnova odberu zo Stripe. Tento zoznam ju do 9. 11. 2026 nečítal, takže
     // 611,80 € naozaj prijatých platieb nebolo ani v Predajoch, ani v zdraví firmy,
     // ani v tržbe na klientku — pritom provízie a faktúry sa z nich počítali. Prvá

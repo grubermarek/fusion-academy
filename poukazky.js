@@ -178,6 +178,10 @@ module.exports = function mountPoukazky(ctx){
                                  : await q.one(db.users,{email:mail(p.buyer_email)});
     try{
       await q.insert(db.transactions,{ type:'poukazka', user_id:ucet?._id||null, user_name:p.buyer_name||'—',
+        // Poukážku kupujú aj ľudia bez účtu, takže meno a kontakt kupujúceho musia
+        // byť priamo na transakcii — inak by predaj v sekcii Peniaze nemal komu
+        // patriť a nenašiel by sa k nemu doklad.
+        client_name:p.buyer_name||'—', client_email:p.buyer_email||'',
         amount:+p.amount||CENA, payment_method:'stripe', plan_id:PLAN_ID,
         note:`Darčeková poukážka ${p.code} — ${VSTUPY} vstupov${p.recipient_name?' pre '+p.recipient_name:''}`,
         created_at:nowISO(), month:today().slice(0,7) });
@@ -187,6 +191,13 @@ module.exports = function mountPoukazky(ctx){
         items:[{desc:`Darčeková poukážka — ${VSTUPY} vstupov na zumbu (kód ${p.code})`, qty:1, total:+p.amount||CENA}],
         total:+p.amount||CENA, method:'Stripe (karta / Apple Pay / Google Pay)' });
     }catch(e){ console.error('poukazka faktúra:', e.message); }
+    // Platba zo Stripe ostala v db.payments ako „pending" — po zaplatení ju uzavrieme,
+    // nech v zozname platieb nevisí ako nedokončená. Do tržby sa neráta
+    // (accounting_skip), tú nesie transakcia vyššie — inak by bol predaj dvakrát.
+    try{
+      if(p.stripe_session_id) await q.update(db.payments,{stripe_session_id:p.stripe_session_id},
+        {$set:{status:'completed', captured_at:nowISO(), accounting_skip:true}},{multi:true});
+    }catch(e){ console.error('poukazka platba:', e.message); }
     try{ if(metaCapi) metaCapi('Purchase',{email:p.buyer_email, value:+p.amount||CENA,
       event_id:'pouk_'+p.code}).catch(()=>{}); }catch(e){}
     await notifyAdmins('🎁 Predaná darčeková poukážka — '+eur(p.amount||CENA)+' €',
