@@ -54,6 +54,22 @@ module.exports = function mountPoukazky(ctx){
   // Mail sa z pohľadu kupujúceho nesmie prezradiť celý (stránku stavu otvorí ktokoľvek s kódom)
   const maskMail = e => { const [a,d]=String(e||'').split('@'); return a&&d ? a.slice(0,2)+'***@'+d : ''; };
 
+  // Kto otvoril platbu a zavrel okno, nechal po sebe nezaplatenú objednávku. Stripe
+  // takú session po 24 h zruší, takže ju potom už nikto nezaplatí — nech sa teda
+  // nekopí v prehľade. Beží pri novej objednávke a pri otvorení admin prehľadu.
+  async function upracNezaplatene(){
+    try{
+      const hranica = new Date(Date.now() - 24*60*60*1000).toISOString();
+      const stare = (await q.find(db.poukazky,{status:'pending'})).filter(p=>String(p.created_at||'') < hranica);
+      for(const p of stare){
+        await q.remove(db.poukazky,{_id:p._id},{});
+        if(p.stripe_session_id) await q.remove(db.payments,{stripe_session_id:p.stripe_session_id, status:'pending'},{multi:true}).catch(()=>{});
+      }
+      if(stare.length) console.log('🧹 Poukážky: zmazaných '+stare.length+' nezaplatených objednávok starších ako 24 h');
+    }catch(e){ console.error('poukazky upratovanie:', e.message); }
+  }
+  setTimeout(()=>upracNezaplatene(), 60*1000).unref?.();
+
   async function notifyAdmins(title, body){
     for(const a of await q.find(db.users,{is_admin:true})){
       await q.insert(db.notifications,{user_id:a._id, type:'poukazka', title, body,
@@ -196,6 +212,7 @@ module.exports = function mountPoukazky(ctx){
         if(!jeMail(recipient_email))  return res.status(400).json({error:'E-mail obdarovanej nevyzerá správne.'});
       }
       if(!STRIPE_SECRET) return res.status(400).json({error:'Platby nie sú momentálne dostupné. Zavolaj nám na 0904 31 51 51.'});
+      upracNezaplatene().catch(()=>{});
 
       const code = await unikatnyKod();
       const p = await q.insert(db.poukazky,{
@@ -322,6 +339,7 @@ module.exports = function mountPoukazky(ctx){
   // ── Admin ──────────────────────────────────────────────────────────────────
   app.get('/api/admin/poukazky', adminAuth, async(req,res)=>{
     try{
+      await upracNezaplatene();
       const all = (await q.find(db.poukazky,{})).filter(p=>p.status!=='failed')
         .sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
       // Predané = všetko, čo je naozaj zaplatené, aj keď sa poukážka neskôr zrušila —
