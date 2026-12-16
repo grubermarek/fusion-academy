@@ -157,6 +157,15 @@ const zaplat = (kod, evt) => j('/api/stripe/webhook', { method: 'POST', body: {
     ok('admin vie poukážku zrušiť', zru.status === 200 && zru.d.ok, JSON.stringify(zru.d));
     const poZruseni = await j('/api/poukazka/uplatnit', { method: 'POST', body: { kod: K2 } }, dorota);
     ok('zrušený kód sa uplatniť nedá', poZruseni.status === 400 && /zrušen/i.test(poZruseni.d.error || ''), JSON.stringify(poZruseni.d));
+    // Nezaplatený pokus (zavreté okno platby) sa má z prehľadu stratiť celý
+    const obj3 = await j('/api/poukazka/objednavka', { method: 'POST', body: {
+      buyer_name: 'Peter Kupujuci', buyer_email: 'qa.pk.peter@qa-biz.local',
+      recipient_name: 'Nikto Nezaplatil', recipient_email: 'qa.pk.nikto@qa-biz.local' } });
+    const K3 = obj3.d.kod;
+    const zmaz = await j('/api/admin/poukazky/' + K3 + '/zrusit', { method: 'POST', body: {} }, adm);
+    ok('nezaplatená objednávka sa zmaže celá', zmaz.status === 200 && zmaz.d.zmazana === true, JSON.stringify(zmaz.d));
+    ok('a nezostane po nej ani čakajúca platba',
+      !poukazky().some(x => x.code === K3) && !rd('payments.db').some(x => x.ref_id === K3), 'zvyšky');
 
     console.log('\n8) Prehľad pre Mareka:');
     const prehlad = (await j('/api/admin/poukazky', {}, adm)).d || {};

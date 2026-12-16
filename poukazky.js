@@ -361,6 +361,13 @@ module.exports = function mountPoukazky(ctx){
       const p = await q.one(db.poukazky,{code:String(req.params.kod||'').toUpperCase()});
       if(!p) return res.status(404).json({error:'Poukážka nenájdená'});
       if(p.used_at) return res.status(400).json({error:'Uplatnenú poukážku už zrušiť nejde.'});
+      // Nezaplatená objednávka nie je poukážka, len nedokončený pokus (zavreté okno,
+      // skúšobná objednávka) — nech sa v prehľade nekopia, maže sa celá aj s platbou.
+      if(p.status==='pending'){
+        await q.remove(db.poukazky,{_id:p._id},{});
+        if(p.stripe_session_id) await q.remove(db.payments,{stripe_session_id:p.stripe_session_id, status:'pending'},{multi:true}).catch(()=>{});
+        return res.json({ok:true, zmazana:true});
+      }
       await q.update(db.poukazky,{_id:p._id},{$set:{status:'cancelled', cancelled_at:nowISO(),
         cancel_reason:esc(req.body.dovod,200)}});
       res.json({ok:true});
