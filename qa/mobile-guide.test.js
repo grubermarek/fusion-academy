@@ -49,6 +49,21 @@ test('Only the last QR selection can publish a code',async()=>{
  ctx.api=async()=>({name:'Mama',qr_data:'FA:p'});await ctx.displayPersonQR('d','Dieťa');
  assert.equal(el.qrModalCanvas.hidden,true);assert.equal(el.qrModalCanvas.code,null)
 });
+test('Staff can switch roles directly from the simple dock, clients keep four buttons',()=>{
+ const guide=read('fa-guide.js');
+ const code=guide.slice(guide.indexOf('function addRoleSwitch()'),guide.indexOf('document.body.append(nav);'));
+ for(const staff of [false,true]){
+  let opened;
+  const nav={children:[1,2,3,4],classList:{add(){}},append(b){this.children.push(b)}};
+  const document={createElement:()=>({setAttribute(){},append(s){this.label=s}})};
+  vm.runInNewContext(code,{staff,nav,document,id:()=>({querySelector:()=>null}),open:k=>{opened=k}});
+  assert.equal(nav.children.length,staff?5:4);
+  if(staff){
+   const btn=nav.children[4];assert.equal(btn.label,'Prepnúť');
+   btn.onclick();assert.equal(opened,'roles');
+  }
+ }
+});
 test('Navigation targets exist and never point at demo files',()=>{
  const guide=read('fa-guide.js');const code=guide.slice(guide.indexOf('const groups='),guide.indexOf('if(catalog.length'));
  const ctx={document:{getElementById:()=>null},me:{id:'a'},location:{pathname:'/'},window:{}};

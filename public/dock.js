@@ -147,8 +147,10 @@ async function build(){
 
   if (showSwitch){
     const menu = document.createElement('div'); menu.id='fa-role-menu';
-    menu.innerHTML = `<div class="rm-hd">Prepnúť dashboard</div>` + roles.map(r=>
-      `<a href="${r.href}"><span class="rm-i">${r.icon}</span> ${r.label} dashboard</a>`).join('');
+    const roleLabels={client:'Osobné menu',admin:'Admin',trainer:'Tréner',assistant:'Asistent'};
+    const sk=!window.FA_I18N?.lang || window.FA_I18N.lang==='sk';
+    menu.innerHTML = `<div class="rm-hd">Prepnúť menu</div>` + roles.map(r=>
+      `<a href="${r.href}" data-role="${r.key}"><span class="rm-i" aria-hidden="true">${r.icon}</span> ${sk?roleLabels[r.key]:r.label+" dashboard"}</a>`).join('');
     document.body.appendChild(menu);
     const btn = document.getElementById('fa-switch');
     const place = ()=>{ const r=dock.getBoundingClientRect(); menu.style.bottom=(window.innerHeight-r.top+8)+'px'; };

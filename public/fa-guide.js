@@ -88,6 +88,10 @@ const can=i=>i===48?staff:i===39?!!(me.venceky_class_id||me.venceky_role||me.is_
 const theme=document.createElement('style');theme.textContent=`#faSimple{display:none}
 body.fa-easy #fa-dock{display:none}
 body.fa-easy #faSimple{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,520px);box-sizing:border-box;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));z-index:598;background:#1e1917;padding:6px 6px calc(7px + env(safe-area-inset-bottom));box-shadow:0 -4px 18px #0003;border:1px solid #ffffff22;border-radius:20px 20px 0 0}
+body.fa-easy #faSimple.faWithRoles{grid-template-columns:repeat(5,minmax(0,1fr))}
+body.fa-easy #faSimple.faWithRoles>*{font-size:clamp(11px,3.55vw,14px);overflow-wrap:anywhere}
+body.fa-easy #faSimple #faRoleSwitch{color:#ffdc91}
+html[data-theme=aurora] body.fa-easy #faSimple #faRoleSwitch{color:#f8ccff}
 body.fa-easy.fa-has-dock{padding-bottom:calc(95px + env(safe-area-inset-bottom))}
 #faSimple>*{display:flex;position:relative;min-width:0;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:4px;padding:7px 0;min-height:54px;background:none;border:none;border-radius:14px;color:#fff4e3;text-decoration:none;cursor:pointer;font:700 14px/1.3 Manrope,system-ui}
 #faSimple svg{width:22px;height:22px}
@@ -130,7 +134,7 @@ function mode(easy){
 function setMode(easy){mode(easy);try{localStorage.setItem(pref,easy?'easy':'classic')}catch{}}
 restore.onclick=()=>setMode(true);
 function highlight(){
- const k=here?(location.hash==='#bookSection'?1:['#familyList','#membershipCard','#bookingsList','#qrCard'].includes(location.hash)?2:['#referralSection','#kamoskaBanner','#friendsCard'].includes(location.hash)?3:0):/^\/(schedule|online)/.test(location.pathname)?1:/^\/(community|hlavolam|fusion-x|ambasador|vencek)/.test(location.pathname)?3:2;
+ const k=staff&&['/admin','/trainer'].includes(location.pathname)?4:here?(location.hash==='#bookSection'?1:['#familyList','#membershipCard','#bookingsList','#qrCard'].includes(location.hash)?2:['#referralSection','#kamoskaBanner','#friendsCard'].includes(location.hash)?3:0):/^\/(schedule|online)/.test(location.pathname)?1:/^\/(community|hlavolam|fusion-x|ambasador|vencek)/.test(location.pathname)?3:2;
  Array.from(nav.children).forEach((a,i)=>{if(i===k)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
 }
 for(const [i,name] of ['Domov','Rozvrh','Moje','Klub'].entries()){
@@ -138,6 +142,18 @@ for(const [i,name] of ['Domov','Rozvrh','Moje','Klub'].entries()){
  if(i<2)a.href=old[i].getAttribute('href');else a.onclick=()=>open(i===2?'my':'club');
  nav.append(a);
 }
+// Use the original dock's authorized role menu.
+function addRoleSwitch(){
+ if(!staff)return;
+ const button=document.createElement('button');
+ button.id='faRoleSwitch';button.type='button';
+ button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls','faFind');
+ const icon=id('fa-switch').querySelector('svg')?.cloneNode(true);
+ if(icon){icon.setAttribute('aria-hidden','true');button.append(icon)}
+ button.append('Prepnúť');button.onclick=()=>open('roles');
+ nav.classList.add('faWithRoles');nav.append(button);
+}
+addRoleSwitch();
 document.body.append(nav);window.addEventListener('hashchange',highlight);highlight();
 function badge(){
  nav.children[2].querySelector('small')?.remove();
@@ -205,7 +221,12 @@ function open(k){
   row('Otvoriť pôvodného sprievodcu','!welcome','Fotka, narodeniny a odmeny.')
  }
  if(k==='missing'){row('Pozrieť moje vstupy','#membershipCard','Táto možnosť sa zobrazí podľa účtu alebo dostupnej ponuky.');add(51)}
- if(k==='roles')id('fa-role-menu')?.querySelectorAll('a').forEach(a=>row(a.textContent,a.getAttribute('href')));
+ if(k==='roles'&&staff)id('fa-role-menu')?.querySelectorAll('a').forEach(a=>{
+  const href=a.getAttribute('href');
+  const assistant=a.dataset.role==='assistant'||(!a.dataset.role&&a.textContent.includes('Asistent'));
+  const labels={'/client-dashboard':'Osobné menu','/admin':'Admin','/trainer':assistant?'Asistent':'Tréner'};
+  row(labels[href]||a.textContent,href,href===location.pathname?'Práve tu si':'');
+ });
  if(k==='search')search();
  if(!dialog.open)dialog.showModal();
  dialog.scrollTop=0;(input.hidden?id('faClose'):input).focus()
