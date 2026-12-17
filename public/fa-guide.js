@@ -61,7 +61,7 @@ const catalog=[
 ['profil','Notifikácie','Pozri zmeny hodín a oznamy. Tu nájdeš aj možnosť označiť ich za prečítané.','zvonček upozornenia nové správy','Horná lišta → Notifikácie','alerts'],
 ['profil','Ponuky e-mailom','Spravuj odber zľavových ponúk samostatne od potvrdení rezervácií.','odhlásiť newsletter marketing súhlas','Zľavové ponuky e-mailom'],
 ['profil','Vzhľad a jazyk','Vyber si tému Klasik alebo Aurora a dostupný jazyk aplikácie.','svetlý tmavý zmeniť farbu','Prepínač vzhľadu a jazyk'],
-['profil','Prepnúť pracovnú rolu','Dostupné účty prepínajú osobný, trénerský, asistentský a firemný pohľad. Návrat musí byť vždy na rovnakom mieste.','tréner admin firma asistent správca','Spodná lišta → Prepnúť','roles'],
+['profil','Prepnúť pracovnú rolu','Vyber si pracovné alebo osobné menu. Vrátiš sa cez Prepnúť vpravo dole.','tréner admin firma asistent správca','Spodná lišta → Prepnúť','roles'],
 ['profil','Odhlásiť sa','Na zdieľanom zariadení ukonči prihlásenie v spodnej časti nastavení.','koniec účtu odhlásenie','Horná lišta → Odhlásiť'],
 ['pomoc','Ako používať appku','Vyskúšaj si na príklade, kde nájdeš rezerváciu, vstup alebo pozvánku.','návod pomoc začiatočníčka tipy','Uvítací sprievodca','guide'],
 ['pomoc','Podpora a nahlásenie chyby','Otvor svoju požiadavku alebo pošli novú otázku. Pre tím zobraz aj počet otvorených prípadov.','niečo nefunguje problém s platbou reklamácia otázka ticket','/support','support'],
@@ -223,8 +223,7 @@ function open(k){
  if(k==='missing'){row('Pozrieť moje vstupy','#membershipCard','Táto možnosť sa zobrazí podľa účtu alebo dostupnej ponuky.');add(51)}
  if(k==='roles'&&staff)id('fa-role-menu')?.querySelectorAll('a').forEach(a=>{
   const href=a.getAttribute('href');
-  const assistant=a.dataset.role==='assistant'||(!a.dataset.role&&a.textContent.includes('Asistent'));
-  const labels={'/client-dashboard':'Osobné menu','/admin':'Admin','/trainer':assistant?'Asistent':'Tréner'};
+  const labels={'/client-dashboard':'Osobné menu','/admin':'Admin','/trainer':'Tréner'};
   row(labels[href]||a.textContent,href,href===location.pathname?'Práve tu si':'');
  });
  if(k==='search')search();

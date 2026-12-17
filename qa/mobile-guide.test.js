@@ -64,6 +64,23 @@ test('Staff can switch roles directly from the simple dock, clients keep four bu
   }
  }
 });
+test('Only active admins and trainers have work menus and stale sessions fail closed',()=>{
+ const server=fs.readFileSync(path.join(__dirname,'..','server.js'),'utf8');
+ const ctx={};
+ vm.runInNewContext(server.slice(server.indexOf('function workMenus('),server.indexOf('function dashUrlFor(')),ctx);
+ for(const [u,admin,trainer] of [
+   [{is_admin:true},true,true],[{user_type:'trainer'},false,true],
+   [{user_type:'manager'},false,false],[{user_type:'admin'},false,false],
+   [{is_assistant:true,user_type:'trainer'},false,false],[{user_type:'client'},false,false],
+   [{is_admin:true,active:false},false,false],[{is_admin:true,is_child:true},false,false],
+   [{is_admin:'false'},false,false],[null,false,false]
+ ]){
+   assert.equal(ctx.workMenus(u).admin,admin);assert.equal(ctx.workMenus(u).trainer,trainer);
+ }
+ assert.equal(ctx.currentSession({session:{sv:0}},{sess_ver:1}),false);
+ assert.equal(ctx.currentSession({session:{}},{active:false}),false);
+ assert.equal(ctx.currentSession({session:{sv:1}},{sess_ver:1}),true);
+});
 test('Navigation targets exist and never point at demo files',()=>{
  const guide=read('fa-guide.js');const code=guide.slice(guide.indexOf('const groups='),guide.indexOf('if(catalog.length'));
  const ctx={document:{getElementById:()=>null},me:{id:'a'},location:{pathname:'/'},window:{}};

@@ -138,7 +138,11 @@ const rd = f => { const p = path.join(DATA, f); if (!fs.existsSync(p)) return []
     ok('MLM: zoznam partnerov funguje', partneri.status === 200 && Array.isArray(partneri.d) && partneri.d.some(p => (p._id || p.id) === 'qaPenPartner01'), 'HTTP ' + partneri.status);
 
     // ── 5) stránky sa servírujú a majú nové časti ──
-    const html = await (await fetch(BASE + '/admin.html')).text();
+    const anon = await fetch(BASE + '/admin.html',{redirect:'manual'});
+    ok('Bez účtu sa admin.html neodošle',anon.status===302 && anon.headers.get('location')==='/');
+    const denied = await fetch(BASE+'/admin.html',{headers:{cookie:kj.cookie},redirect:'manual'});
+    ok('Klient sa nedostane do admin.html',denied.status===403);
+    const html = await (await fetch(BASE + '/admin.html',{headers:{cookie:aj.cookie}})).text();
     ok('admin.html sa servíruje s hubom Peniaze', /class="pen-hub"/.test(html) && /const PEN_TABS=/.test(html));
     const fin = await j('/api/admin/finance/stats?from=' + mesiac + '-01&to=' + mesiac + '-31', {}, aj);
     ok('Financie (Prehľad) odpovedajú aj bez Stripe (STRIPE_FAKE)', fin.status === 200 && fin.d && fin.d.revenue && fin.d.naklady && fin.d.banka === null, JSON.stringify(fin.d && { r: fin.d.revenue.period, b: fin.d.banka }));

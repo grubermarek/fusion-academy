@@ -207,7 +207,14 @@ app.use(express.urlencoded({ extended: true, limit:'10mb' }));
 app.use('/kreativy', express.static(path.join(__dirname, 'public', 'kreativy'),
   { setHeaders: res => res.setHeader('Access-Control-Allow-Origin', '*') }));
 // index:false — úvod „/" obsluhuje vlastná trasa (klik z reklamy ide na /prva-hodina), nie statický server
-app.use(express.static(path.join(__dirname, 'public'), { index:false }));
+const publicAssets=express.static(path.join(__dirname, 'public'), {index:false});
+app.use((req,res,next)=>{
+  // Staff HTML is served only by the authenticated routes below, including .html links.
+  let file; try{file=decodeURIComponent(req.path).replace(/\\/g,'/')}catch{return res.sendStatus(400)}
+  const base=path.posix.basename(path.posix.normalize(file)).replace(/[ .]+$/,'');
+  if(/^(admin|admin-skoly|trainer)\.html$/i.test(base))return next();
+  return publicAssets(req,res,next);
+});
 
 // ─── Rate limiting (in-memory; appka beží ako jedna inštancia) ────────────────
 // Chráni prihlásenie pred hádaním hesla a verejné endpointy pred zneužitím/spamom.
@@ -601,11 +608,19 @@ function userPublic(u) {
   };
 }
 
-// Resolve dash URL from user object — one portal for everyone except trainer/admin
+function workMenus(u){
+  const active=!!u&&u.active!==false&&!u.is_child;
+  const admin=active&&u.is_admin===true;
+  return {admin,trainer:admin||(active&&u.user_type==='trainer'&&!u.is_assistant)};
+}
+function currentSession(req,u){
+  return !!u&&u.active!==false&&(req.session.sv??0)===(u.sess_ver??0);
+}
 function dashUrlFor(u) {
   if (!u) return '/';
-  if (u.is_admin || u.user_type === 'admin') return '/admin';
-  if (u.user_type === 'trainer') return '/trainer';
+  const access=workMenus(u);
+  if(access.admin)return '/admin';
+  if(access.trainer)return '/trainer';
   return '/client-dashboard'; // client, lead, partner, manager → all get unified portal
 }
 
@@ -856,10 +871,17 @@ const auth      = async(req,res,next) => {
   }
   next();
 };
+async function workUser(req,res,role){
+  res.set('Cache-Control','private, no-store');
+  try{
+    const u=req.session?.uid?await q.one(db.users,{_id:req.session.uid}):null;
+    if(!currentSession(req,u)){res.status(401).json({error:'Prihlás sa znova.'});return null}
+    if(!workMenus(u)[role]){res.status(403).json({error:'Nemáte oprávnenie'});return null}
+    return u;
+  }catch{res.status(503).json({error:'Oprávnenie sa nepodarilo overiť.'});return null}
+}
 const adminAuth = async(req,res,next) => {
-  if(!req.session.uid) return res.status(401).json({error:'Nie ste prihlásený'});
-  const u=await q.one(db.users,{_id:req.session.uid});
-  if(!u?.is_admin) return res.status(403).json({error:'Nemáte oprávnenie'});
+  const u=await workUser(req,res,'admin');if(!u)return;
   req.user=u; req._auditActor=u.name; next();
 };
 
@@ -878,6 +900,7 @@ const ambassadorAuth = async(req,res,next)=>{
 
 // ─── Seed ─────────────────────────────────────────────────────────────────────
 async function seedData() {
+  // Seed missing accounts only. Preserve intentional role changes across restarts.
   // Generic admin (fallback)
   if(await q.count(db.users,{is_admin:true})===0){
     const hash=await bcrypt.hash('admin123',10);
@@ -900,10 +923,7 @@ async function seedData() {
       created_at:'2024-01-01'
     });
     console.log('✅  Admin Marek: gruber.marek@gmail.com / FusionAdmin2026!');
-  } else if (!existingMarek.is_admin) {
-    // Upgrade to admin if exists as regular user
-    await q.update(db.users, {email:marekEmail}, {$set:{is_admin:true, rank:8, user_type:'admin'}});
-    console.log('✅  Marek Gruber povýšený na admina');
+
   }
 
   // Beáta Gruber Buňová – admin
@@ -921,9 +941,7 @@ async function seedData() {
       created_at:today()
     });
     console.log('✅  Admin Beáta: beatabunova22@gmail.com');
-  } else if (!existingBeata.is_admin) {
-    await q.update(db.users, {email:beataEmail}, {$set:{is_admin:true, rank:8, user_type:'admin'}});
-    console.log('✅  Beáta Gruber Buňová povýšená na admina');
+
   }
   // Zakladatelia — is_founder flag (idempotentne)
   for(const fe of [marekEmail, beataEmail]){
@@ -6420,7 +6438,8 @@ app.post('/api/admin/meta-ads-token', adminAuth, async(req,res)=>{
 app.get('/api/admin/db-backup', async(req,res)=>{
   try{
     const tok=process.env.BACKUP_TOKEN||'';
-    const isAdmin = req.session?.uid && (await q.one(db.users,{_id:req.session.uid}))?.is_admin;
+    const operator = req.session?.uid && await q.one(db.users,{_id:req.session.uid});
+    const isAdmin = currentSession(req,operator) && workMenus(operator).admin;
     if(!isAdmin && (!tok || req.query.token!==tok)) return res.status(403).json({error:'forbidden'});
     const dump={_at:nowISO()};
     for(const [name,ds] of Object.entries(db)) dump[name]=await q.find(ds,{});
@@ -19484,7 +19503,7 @@ app.post('/api/test-account/back', async(req,res)=>{
   try{
     if(!req.session.admin_uid) return res.status(400).json({error:'Nie si v testovacom účte'});
     const adm=await q.one(db.users,{_id:req.session.admin_uid});
-    if(!adm?.is_admin) return res.status(403).json({error:'Chyba návratu'});
+    if(!workMenus(adm).admin) return res.status(403).json({error:'Chyba návratu'});
     // Uprac po teste aj PRI ODCHODE — reset pri vstupe nestačí: rezervácia z testu
     // by dovtedy visela reálnym klientkam v zozname účastníčok hodiny.
     try{
@@ -21734,13 +21753,9 @@ app.get('/api/admin/fit-premena/:userId', adminAuth, async(req,res)=>{
 // TRAINER DASHBOARD API
 // ═══════════════════════════════════════════════════════════════════════════════
 const trainerAuth = async(req,res,next)=>{
-  if(!req.session?.uid) return res.status(401).json({error:'Nie ste prihlásený'});
-  const u = await q.one(db.users,{_id:req.session.uid});
-  const allowed = u && (u.is_admin || u.user_type==='trainer' || u.user_type==='manager' || u.is_assistant);
-  if(!allowed) return res.status(403).json({error:'Prístup len pre trénerov'});
-  req.trainerUser = u;
-  // Asistent koná za svojho trénera (filtrovanie hodín podľa trénera)
-  req.effectiveTrainer = (u.is_assistant && u.assistant_of) ? (await q.one(db.users,{_id:u.assistant_of})||u) : u;
+  const u=await workUser(req,res,'trainer');if(!u)return;
+  req.trainerUser=u;
+  req.effectiveTrainer=u;
   next();
 };
 
@@ -25980,9 +25995,10 @@ async function odberInfo(u){
 
 let FX = null; // Fusion X modul (fusion-x.js) — nastaví sa pri štarte pod influencerom
 app.get('/api/me', async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
   if(!req.session?.uid) return res.json({});
   const u = await q.one(db.users,{_id:req.session.uid});
-  if(!u) return res.json({});
+  if(!currentSession(req,u)) return res.json({});
   const m = await checkMembership(req.session.uid);
   const fx = FX ? await FX.stav(u).catch(()=>null) : null;
   // Oznam „Fusion X máš otvorený" aj po hotovostnom/ručnom predaji, ktorý nejde cez activateMembership
@@ -25994,6 +26010,7 @@ app.get('/api/me', async(req,res)=>{
     id:u._id, name:u.name, email:u.email, phone:u.phone||'', is_admin:u.is_admin,
     name_needs_fix: !u.guest && !u.is_child && !validFullName(u.name),
     user_type:u.user_type||'partner', referral_code:u.referral_code,
+    work_menus: workMenus(u),
     test_account: !!req.session.admin_uid,
     is_assistant: !!u.is_assistant, assistant_of: u.assistant_of||null,
     membership: m ? {plan_id:m.plan_id,plan_name:m.plan_name,expires_at:m.expires_at,status:m.status||'active'} : null,
@@ -26005,7 +26022,7 @@ app.get('/api/me', async(req,res)=>{
     referral_credit: u.referral_credit||0,
     free_private_lesson_credits: u.free_private_lesson_credits||0,
     offers_optout: !!u.offers_optout,
-    role_label: role.label, role_icon: role.icon, dash_url: role.dashUrl,
+    role_label: role.label, role_icon: role.icon, dash_url: (role.access==='admin'||role.access==='trainer')?dashUrlFor(u):role.dashUrl,
     created_at: u.created_at, avatar: u.avatar||null,
     birthday: u.birthday||'', anonymous: !!u.anonymous,
     stripe_subscription: !!u.stripe_subscription_id,
@@ -26281,7 +26298,7 @@ app.post('/api/report', auth, async(req,res)=>{
 // ═══════════════════════════════════════════════════════════════════════════════
 // SUPPORT TICKETY — klient opíše problém, admin/tréner prevezme, rieši, zavrie
 // ═══════════════════════════════════════════════════════════════════════════════
-const isStaff = u => !!(u && (u.is_admin || u.user_type==='trainer' || u.user_type==='manager'));
+const isStaff = u => workMenus(u).trainer;
 function ticketView(t){ return { id:t._id, subject:t.subject, category:t.category, status:t.status,
   user_id:t.user_id, user_name:t.user_name, user_phone:t.user_phone||'', assigned_to:t.assigned_to||null,
   assigned_name:t.assigned_name||null, created_at:t.created_at, updated_at:t.updated_at, closed_at:t.closed_at||null }; }
@@ -28327,11 +28344,18 @@ app.get('/invite/:code', (req,res)=>{
 });
 app.get('/terms',      (req,res)=>res.sendFile(path.join(__dirname,'public','terms.html')));
 app.get('/dashboard',  (req,res)=>res.sendFile(path.join(__dirname,'public','dashboard.html')));
-app.get('/admin',      (req,res)=>res.sendFile(path.join(__dirname,'public','admin.html')));
+const workPage=(role,file)=>async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  if(!req.session?.uid)return res.redirect('/');
+  const u=await workUser(req,res,role);if(!u)return;
+  res.sendFile(path.join(__dirname,'public',file),{cacheControl:false});
+};
+app.get(['/admin','/admin.html'],workPage('admin','admin.html'));
+app.get('/admin-skoly.html',workPage('admin','admin-skoly.html'));
 app.get('/online',     (req,res)=>res.sendFile(path.join(__dirname,'public','online.html')));
 app.get('/body-analysis',(req,res)=>res.sendFile(path.join(__dirname,'public','body-analysis.html')));
 app.get('/fit-premena',(req,res)=>res.sendFile(path.join(__dirname,'public','fit-premena.html')));
-app.get('/trainer',    (req,res)=>res.sendFile(path.join(__dirname,'public','trainer.html')));
+app.get(['/trainer','/trainer.html'],workPage('trainer','trainer.html'));
 app.get('/booking-calendar',(req,res)=>res.sendFile(path.join(__dirname,'public','booking-calendar.html')));
 app.get('/invoice/:number',(req,res)=>res.sendFile(path.join(__dirname,'public','invoice.html')));
 // ── Marketing pages moved to the public website ───────────────────────────────

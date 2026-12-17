@@ -6,7 +6,7 @@
  *
  * Spustenie:  node qa/trener-dochadzka-mobil.test.js   (QA_SHOTS=priečinok uloží snímky)
  */
-process.env.NODE_PATH = 'C:/Fusion Academy/automatizacie/node_modules';
+process.env.NODE_PATH = [process.env.NODE_PATH,'C:/Fusion Academy/automatizacie/node_modules'].filter(Boolean).join(require('path').delimiter);
 require('module').Module._initPaths();
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
@@ -101,7 +101,10 @@ const spi = ms => new Promise(r => setTimeout(r, ms));
       }
       // zaškrtnutie „bola tu" na mobile
       const cb = p.locator('.att-status input.att-present').first();
-      await cb.click(); ok('checkbox „bola tu" sa dá zaškrtnúť', await cb.isChecked());
+      // Všetky tri veľkosti displeja používajú tú istú dochádzku. Po každom teste vráť pôvodný stav.
+      const povodne = await cb.isChecked();
+      await cb.click(); ok('klik prepne pôvodný stav dochádzky', (await cb.isChecked()) !== povodne);
+      await cb.click(); ok('druhý klik vráti pôvodný stav dochádzky', (await cb.isChecked()) === povodne);
       ok('bez chýb v JS', ch.length === 0, ch.join(' | '));
       if (OUT) await p.locator('#attendeeItems').screenshot({ path: path.join(OUT, 'dochadzka-' + nazov + '.png') });
       // klik na meno klientky → profil sa načíta (nová karta)

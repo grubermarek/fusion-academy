@@ -933,7 +933,7 @@ setInterval(updateClock, 15000);
 (async function(){
   try {
     const me = await api('/api/me');
-    if(!me?.id || (!me.is_admin && me.user_type !== 'trainer' && me.user_type !== 'manager' && !me.is_assistant)){
+    if(!me?.id || me.work_menus?.trainer!==true){
       document.getElementById('loginWall').style.display='flex';
       return;
     }

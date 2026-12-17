@@ -68,7 +68,7 @@ function fmt(iso){ return iso?new Date(iso).toLocaleString('sk-SK',{day:'numeric
 
 async function init(){
   const me=await q('/api/me'); if(!me||!me.id){ location.href='/?next=/support'; return; }
-  ME=me; STAFF=!!(me.is_admin||me.user_type==='trainer'||me.user_type==='manager');
+  ME=me; STAFF=me.work_menus?.trainer===true;
   const t=new URLSearchParams(location.search).get('t');
   if(t) return openThread(t);
   STAFF?renderStaffList():renderClientList();

@@ -113,10 +113,24 @@ async function build(){
 
   // Dostupné role/dashboardy (prepínanie na jednom mieste)
   const roles = [{ key:'client', label:dt('role_client'), icon:'🏠', href:'/client-dashboard' }];
-  if (me.is_admin) roles.push({ key:'admin', label:dt('role_admin'), icon:'💼', href:'/admin' });
-  if (me.is_admin || me.user_type==='trainer' || me.user_type==='manager') roles.push({ key:'trainer', label:dt('role_trainer'), icon:'📋', href:'/trainer' });
-  else if (me.is_assistant) roles.push({ key:'assistant', label:dt('role_assist'), icon:'🤝', href:'/trainer' });
+  const access=me.work_menus;
+  if (access?.admin===true) roles.push({ key:'admin', label:dt('role_admin'), icon:'💼', href:'/admin' });
+  if (access?.trainer===true) roles.push({ key:'trainer', label:dt('role_trainer'), icon:'📋', href:'/trainer' });
   const showSwitch = roles.length > 1;
+  // Recheck identity and rights after a back/forward restore or return to an open mobile app.
+  let refreshing=false;
+  async function checkRoles(){
+    if(refreshing||document.hidden)return;
+    refreshing=true;
+    try{
+      const r=await fetch('/api/me',{credentials:'include',cache:'no-store'});
+      if(!r.ok)return;
+      const fresh=await r.json();
+      if(fresh.id!==myId || fresh.work_menus?.admin!==access?.admin || fresh.work_menus?.trainer!==access?.trainer)location.reload();
+    }catch{}finally{refreshing=false}
+  }
+  window.addEventListener('pageshow',e=>{if(e.persisted)checkRoles()});
+  document.addEventListener('visibilitychange',checkRoles);
 
   const navHtml = items.map(it=>{
     const href = it.key==='prof' ? ('/u/'+myId) : it.href;
@@ -133,7 +147,7 @@ async function build(){
   document.getElementById('fa-theme-btn').addEventListener('click', faThemeToggle);
 
   // Badge otvorených support ticketov pre staff
-  const isStaff = me.is_admin || me.user_type==='trainer' || me.user_type==='manager';
+  const isStaff = showSwitch;
   if (isStaff){
     fetch('/api/admin/support/tickets?status=open',{credentials:'include'}).then(r=>r.json()).then(d=>{
       const n = d && d.open_count || 0;
@@ -147,7 +161,7 @@ async function build(){
 
   if (showSwitch){
     const menu = document.createElement('div'); menu.id='fa-role-menu';
-    const roleLabels={client:'Osobné menu',admin:'Admin',trainer:'Tréner',assistant:'Asistent'};
+    const roleLabels={client:'Osobné menu',admin:'Admin',trainer:'Tréner'};
     const sk=!window.FA_I18N?.lang || window.FA_I18N.lang==='sk';
     menu.innerHTML = `<div class="rm-hd">Prepnúť menu</div>` + roles.map(r=>
       `<a href="${r.href}" data-role="${r.key}"><span class="rm-i" aria-hidden="true">${r.icon}</span> ${sk?roleLabels[r.key]:r.label+" dashboard"}</a>`).join('');

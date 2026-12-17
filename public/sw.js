@@ -1,4 +1,4 @@
-﻿const CACHE = 'fa-v799';
+﻿const CACHE = 'fa-v800';
 const STATIC = ['/fa-theme.css','/aurora.css','/logo-mark.png','/logo-wordmark.png'];
 
 self.addEventListener('install', e=>{
@@ -11,6 +11,9 @@ self.addEventListener('activate', e=>{
 
 self.addEventListener('fetch', e=>{
   if(e.request.method!=='GET') return;
+  // Staff pages must be authorized online on every visit.
+  let pathname;try{pathname=decodeURIComponent(new URL(e.request.url).pathname)}catch{return}
+  if(/\/(?:admin(?:-skoly)?|trainer)(?:\.html)?\/?$/i.test(pathname))return;
   if(e.request.url.includes('/api/')) return; // never cache API
   const isHTML = e.request.mode==='navigate' || (e.request.headers.get('accept')||'').includes('text/html');
   const isCode = /\.(js|css)(\?|$)/.test(e.request.url);
