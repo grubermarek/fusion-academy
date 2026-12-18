@@ -5241,7 +5241,10 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
     const booked=(await q.find(db.bookings,{class_id:cls._id, booking_date:bdate})).filter(b=>b.status!=='cancelled').length;
     if(cls.capacity && booked>=cls.capacity) return res.status(400).json({error:'Hodina je už plná — vyber si prosím inú.'});
 
-    const attr=spojZdroj(req, req.body.attribution); const clean=v=>String(v||'').slice(0,300);
+    const attr=spojZdroj(req, req.body.attribution);
+    const metaClick=typeof attr.fbclid==='string'&&/^[A-Za-z0-9._-]{1,1024}$/.test(attr.fbclid)?attr.fbclid:'';
+    const metaTime=metaClick&&Number.isFinite(Date.parse(attr.click_at))?new Date(Math.min(Date.now(),Date.parse(attr.click_at))).toISOString():undefined;
+    const clean=v=>String(v||'').slice(0,300);
     // Pozvánka od kamošky alebo ambasádorky (?ref=KÓD). Do 18. 10. landing kód vôbec
     // nečítal — kto prišiel cez pozvánku, ostal bez sponzora a pozývajúcej nenabehli body.
     // Preto pozvánky viedli na starý /invite; teraz je vstup jeden a kód ide sem.
@@ -5260,7 +5263,7 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
       } else if(u.free_class_used) return res.status(409).json({error:'Tento e-mail už u nás má účet a prvú hodinu zadarmo si už vyskúšal(a). Prihlás sa do appky a rezervuj si hodinu tam. 💛', existing:true});
     } else {
       let lead_source='landing';
-      if(clean(attr.gclid)) lead_source='google'; else if(clean(attr.fbclid)) lead_source='meta';
+      if(clean(attr.gclid)) lead_source='google'; else if(metaClick) lead_source='meta';
       else if(clean(attr.utm_source)) lead_source=clean(attr.utm_source).toLowerCase();
       const code='FC'+Math.random().toString(36).slice(2,8).toUpperCase();
       if(skuska) heslo=vyrobHeslo();
@@ -5277,7 +5280,7 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
         rank:1, is_admin:false, active:true, user_type:'lead', bank_account:'', notes:'', visit_count:0,
         referral_credit:0, lead_source, city:cls.location||'',
         utm_source:clean(attr.utm_source), utm_medium:clean(attr.utm_medium), utm_campaign:clean(attr.utm_campaign),
-        fbclid:clean(attr.fbclid), gclid:clean(attr.gclid), landing_page:clean(attr.landing), referrer:clean(attr.referrer),
+        fbclid:metaClick, ...(metaTime?{fbclid_at:metaTime}:{}), gclid:clean(attr.gclid), landing_page:clean(attr.landing), referrer:clean(attr.referrer),
         consent_at:nowISO(), created_at:today(),
         account_creation_type:'self_registration', registration_at:nowISO(), registration_at_source:'actual',
         manage_token:'MG'+Math.random().toString(36).slice(2,12).toUpperCase() });
@@ -5327,7 +5330,7 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
         zapisKrok(req,'register_ok',{stranka:'/prva-hodina', ...(req.idem?{meta:{skupina:'idemtancovat',city:cls.location,termin:bdate}}:{}), uid:u._id, variant}).catch(()=>{});
         // event_id musí sedieť s tým, čo poslal pixel v prehliadači, inak Meta tú istú
         // registráciu započíta dvakrát a cena za registráciu vyjde polovičná (20. 10.).
-        if(!(req.idem||req.freshControl)||req.idemMeasure) metaCapi('CompleteRegistration',{email, fbclid:clean(attr.fbclid), fbp:clean(attr.fbp), click_at:attr.click_at,
+        if(!(req.idem||req.freshControl)||req.idemMeasure) metaCapi('CompleteRegistration',{email, fbclid:metaClick, fbp:clean(attr.fbp), click_at:metaTime,
           external_id:u._id, ip:req.idem?undefined:klientIp(req), ua:req.headers['user-agent'],
           event_id:clean(attr.event_id_registration)||('reg_'+u._id), source_url:clean(attr.landing)||undefined}).catch(()=>{});
       }
@@ -5348,10 +5351,10 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
         read:false, created_at:nowISO()});
     }catch(e){}
     if(isNew) oznamRegistraciuMajitelovi(u._id,{cesta:'landing',web:labelWeb,code:web.web_code,cid:web.web_id}).catch(()=>{});
-    if(!(req.idem||req.freshControl)||req.idemMeasure) metaCapi('Lead',{email, fbclid:clean(attr.fbclid), fbp:clean(attr.fbp), click_at:attr.click_at,
+    if(!(req.idem||req.freshControl)||req.idemMeasure) metaCapi('Lead',{email, fbclid:metaClick, fbp:clean(attr.fbp), click_at:metaTime,
       external_id:u._id, ip:req.idem?undefined:klientIp(req), ua:req.headers['user-agent'],
       event_id:clean(attr.event_id_lead)||undefined, source_url:clean(attr.landing)||undefined}).catch(()=>{});
-    if(!(req.idem||req.freshControl)||req.idemMeasure) metaCapi('Schedule',{email, fbclid:clean(attr.fbclid), external_id:u._id, ip:req.idem?undefined:klientIp(req), ua:req.headers['user-agent'],
+    if(!(req.idem||req.freshControl)||req.idemMeasure) metaCapi('Schedule',{email, fbclid:metaClick, click_at:metaTime, external_id:u._id, ip:req.idem?undefined:klientIp(req), ua:req.headers['user-agent'],
       event_id:clean(attr.event_id_schedule)||undefined, source_url:clean(attr.landing)||undefined}).catch(()=>{});
     const hesloText = (heslo ? '<p>Do appky sa prihlásiš e-mailom <b>'+email+'</b> a heslom <b>'+heslo+'</b>. Zmeniť si ho môžeš v nastaveniach.</p>' : '')
       + '<p>Najrýchlejšie sa do nej dostaneš odtiaľto — <a href="'+vstupUrl+'" style="color:#C9A84C;font-weight:bold">otvoriť moju appku</a> (odkaz ťa prihlási sám, platí 14 dní).</p>';
@@ -7905,7 +7908,7 @@ async function odvodUtmZKliku(u){
 async function trackPurchase(userId, amount, eventId){
   try {
     const u = userId ? await q.one(db.users,{_id:userId}) : null;
-    await metaCapi('Purchase',{email:u?.email, value:amount, fbclid:u?.fbclid, currency:'EUR', event_id:eventId||undefined});
+    await metaCapi('Purchase',{email:u?.email, value:amount, fbclid:u?.fbclid, click_at:u?.fbclid_at, currency:'EUR', event_id:eventId||undefined});
   } catch(e){}
 }
 
@@ -18265,7 +18268,7 @@ app.post('/api/stripe/checkout', auth, async(req,res)=>{
     if(r.status>=400 || !r.body?.url) return res.status(400).json({error:r.body?.error?.message||'Stripe chyba pri vytváraní platby'});
     await q.insert(db.payments,{stripe_session_id:r.body.id, user_id:req.session.uid, member_id:memberId, amount:price, currency:'EUR', description:`Členstvo ${plan.name}${childName?' – '+childName:''}${promoCode?` [promo ${promoCode} -${promoDiscount.toFixed(2)}€]`:''}`, ref_id:plan_id, ref_type:'membership', provider:'stripe', status:'pending', promo_code:promoCode, credit_used:creditUsed||0, created_at:nowISO()});
     { const cu=await q.one(db.users,{_id:req.session.uid});
-      metaCapi('InitiateCheckout',{email:cu?.email, value:price, fbclid:cu?.fbclid, event_id:'ic_'+r.body.id}).catch(()=>{}); }
+      metaCapi('InitiateCheckout',{email:cu?.email, value:price, fbclid:cu?.fbclid, click_at:cu?.fbclid_at, event_id:'ic_'+r.body.id}).catch(()=>{}); }
     res.json({ok:true, url:r.body.url, credit_used:creditUsed, charge:price});
   } catch(e){ res.status(500).json({error:e.message}); }
 });
@@ -18377,7 +18380,7 @@ app.post('/api/stripe/trial', auth, async(req,res)=>{
     await q.insert(db.payments,{stripe_session_id:r.body.id, user_id:req.session.uid, member_id:req.session.uid, amount:0, currency:'EUR',
       description:`Skúšobný týždeň ${plan.name} (${skDni} dní zadarmo, potom ${plan.price.toFixed(2).replace('.',',')} €/mes.)`, ref_id:SKUSKA.plan, ref_type:'trial',
       status:'pending', trial:true, accounting_skip:true, created_at:nowISO()});
-    metaCapi('StartTrial',{email:u.email, fbclid:u.fbclid, event_id:'trial_'+r.body.id}).catch(()=>{});
+    metaCapi('StartTrial',{email:u.email, fbclid:u.fbclid, click_at:u.fbclid_at, event_id:'trial_'+r.body.id}).catch(()=>{});
     res.json({ok:true, url:r.body.url});
   }catch(e){ res.status(500).json({error:e.message}); }
 });
@@ -23668,7 +23671,7 @@ app.post('/api/attendance/manual-booking', trainerAuth, async(req,res)=>{
     }
     upd.visit_count = (u.visit_count||0) + 1;
     if((u.visit_count||0)===0 && !u.is_child){ // 1. odchodená hodina — event_id fca_<uid> dedupne s creditAttendance
-      metaCapi('FirstClassAttended',{email:u.email, fbclid:u.fbclid, event_id:'fca_'+u._id}).catch(()=>{});
+      metaCapi('FirstClassAttended',{email:u.email, fbclid:u.fbclid, click_at:u.fbclid_at, event_id:'fca_'+u._id}).catch(()=>{});
       stampFirst(u._id, 'first_attended_at', nowISO()).catch(()=>{});
     }
     if(u.winback_sent) upd.winback_sent = false;
@@ -24009,7 +24012,7 @@ async function creditAttendance(u){
   const newCount=(u.visit_count||0)+1;
   const upd={visit_count:newCount};
   if(newCount===1 && !u.is_child)
-    metaCapi('FirstClassAttended',{email:u.email, fbclid:u.fbclid, event_id:'fca_'+u._id}).catch(()=>{});
+    metaCapi('FirstClassAttended',{email:u.email, fbclid:u.fbclid, click_at:u.fbclid_at, event_id:'fca_'+u._id}).catch(()=>{});
   if(u.user_type==='lead') upd.user_type='client'; // bola na hodine → už je klientka, nie lead
   if(u.winback_sent) upd.winback_sent=false;
   try{ applyLeadTrial(upd, u); }catch(e){}

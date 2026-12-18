@@ -25,7 +25,8 @@ const events=new Set('lp_view lp_city lp_termin form_view form_start form_submit
 const check=(condition,status=400)=>{if(!condition)throw Object.assign(Error(),{status})};
 function attribution(b){
  const a=b.attr||{},out={};if(b.measure!==true||!/^[a-f0-9-]{36}$/.test(a.vid))return null;
- for(const k of ['utm_source','utm_medium','utm_campaign','utm_id','utm_content','utm_term','gclid','fbclid','last_utm_content','last_utm_term'])if(typeof a[k]==='string'&&/^[\p{L}\d +_.-]{1,180}$/u.test(a[k]))out[k]=a[k];
+ for(const k of ['utm_source','utm_medium','utm_campaign','utm_id','utm_content','utm_term','gclid','last_utm_content','last_utm_term'])if(typeof a[k]==='string'&&/^[\p{L}\d +_.-]{1,180}$/u.test(a[k]))out[k]=a[k];
+ if(typeof a.fbclid==='string'&&/^[A-Za-z0-9._-]{1,1024}$/.test(a.fbclid))out.fbclid=a.fbclid;
  out.landing=origin+(pages.some(k=>'/'+k===a.landing||'/'+k.replace('.html','')===a.landing)?a.landing:'/');
  if(Number.isFinite(Date.parse(a.click_at)))out.click_at=new Date(a.click_at).toISOString();out.vid=a.vid;return out
 }
