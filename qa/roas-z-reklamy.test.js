@@ -127,7 +127,7 @@ const PO = (() => { const x = new Date(Date.parse(D) + 20 * 864e5); return x.toI
 
     // to, čo Mareka zarazilo: stará tržba appky je rádovo inde
     ok('tržba celej appky je oveľa vyššia (preto ROAS 16×)', r.revenue > 1000, 'revenue=' + r.revenue);
-    ok('starý ROAS z tržby appky je nafúknutý', r.roas > 10 && r.cohort_roas < r.roas, 'roas=' + r.roas + ' vs ' + r.cohort_roas);
+    ok('ROAS prehľadu zahŕňa iba kohortu reklamy', r.roas === 1.5 && r.cohort_roas === r.roas, 'roas=' + r.roas + ' vs ' + r.cohort_roas);
 
     // mesiac bez reklamy nesmie vyrobiť kohortu z ničoho
     const iny = (d.rad || []).filter(x => x.month !== M);

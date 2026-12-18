@@ -6912,6 +6912,7 @@ function mkHodnota(r,k){
   if(k==='revenue') return r.karta ? +r.karta.attributed_revenue||0 : null;
   if(k==='roas'){ const m=r.karta&&r.karta.metrics; return m&&m.roas!=null?+m.roas:null; }
   if(k==='ziva') return r.ziva?1:0;
+  if(k==='clicks'&&!r.mimo_mety)return r.all_clicks??null;
   return r[k]==null?null:+r[k];
 }
 function mkFiltruj(k){ mkFilter=k; if(k==='nemerane'){ mkOtvorene=null; } mkKampaneTab(); }
@@ -6920,6 +6921,7 @@ function mkRozbal(id){ mkOtvorene = (mkOtvorene===id?null:id); mkKampaneVykresli
 async function mkKampaneTab(){
   const [a,k]=await Promise.all([mkAds(),mkKarty()]);
   MK._riadky=mkRiadky(a,k);
+  MK.waitingMeta=a.waitingMeta||[];
   MK._pocty={ vsetky:(a.rows||[]).length + k.filter(c=>!c.meta_campaign_id).length,
     zive:((a.rows||[]).filter(r=>r.ziva).length)+k.filter(c=>!c.meta_campaign_id&&kampanBezi(c)).length,
     nemerane:(a.skryte_riadky||[]).length };
@@ -6939,11 +6941,16 @@ function mkKampaneVykresli(){
     if(a==null&&b==null) return 0; if(a==null) return 1; if(b==null) return -1;   // prázdne vždy dole
     return (a>b?1:a<b?-1:0)*mkSmer; });
   const tl=(k,t)=>`<button class="btn btn-sm ${mkFilter===k?'btn-brand':'btn-outline-secondary'}" onclick="mkFiltruj('${k}')">${t}</button>`;
-  let h=`<div class="d-flex justify-content-between align-items-end flex-wrap gap-2 mb-2">
+  let h=`<div class="mb-3"><a class="btn btn-outline-light btn-sm" href="/api/admin/porovnanie-webov" target="_blank" rel="noopener">START01 · Od kliknutia po platbu ↗</a>
+    <div class="small text-muted mt-2">Meta uvádza všetky kliknutia, kliknutia na odkaz a načítania cieľovej stránky zvlášť. CPC a CTR vychádzajú zo všetkých kliknutí. Pomlčka znamená nedostupný údaj. V prehľade START01 nájdeš aj návštevy so súhlasom, rezervácie, účasť, platby, CAC a ROAS.</div></div>
+    <div class="d-flex justify-content-between align-items-end flex-wrap gap-2 mb-2">
     <div><div class="btn-group btn-group-sm">${tl('all','Všetky '+(p.vsetky||0))}${tl('ziva','🟢 Bežia '+(p.zive||0))}${tl('stara','⏸️ Ukončené '+((p.vsetky||0)-(p.zive||0)))}${p.nemerane?tl('nemerane','📦 Nemerané '+p.nemerane):''}</div>
       <div class="text-muted mt-1" style="font-size:.68rem">„Beží" = Meta ju hlási ako aktívnu a minula peniaze tento alebo minulý mesiac. Doboostovaný príspevok ostáva v Mete navždy „ACTIVE". Klikni na riadok pre detail kampane.</div></div>
     <input class="form-control form-control-sm bg-dark text-light border-secondary" style="width:180px" placeholder="hľadať kampaň…" value="${escHtml(mkHladaj)}" oninput="mkHladaj=this.value;mkKampaneVykresli()" aria-label="Hľadať kampaň">
   </div>`;
+  if(mkFilter==='all')for(const c of (MK.waitingMeta||[])){
+    if(!hl||c.name.toLowerCase().includes(hl))h+=`<div class="alert alert-secondary py-2 small">${escHtml(c.name)} · Bez zaznamenanej útraty. Stav reklamy over v Mete.</div>`;
+  }
   if(mkFilter==='nemerane') h+='<div class="text-muted mb-2" style="font-size:.7rem">Staré kampane bez <code>utm_campaign</code> aj bez karty. Ich peniaze sú v „Minuté", ale do klikov, CPC a tržieb nie — registráciu k nim nevieme priradiť.</div>';
   if(!vybrane.length){ host.innerHTML=h+'<div class="text-muted py-3">V tomto výbere nie je žiadna kampaň.</div>'; return; }
   const sip=k=>mkSort===k?(mkSmer===1?' ▲':' ▼'):'';
@@ -6964,18 +6971,20 @@ function mkKampaneVykresli(){
       <td><span class="badge ${r.ziva?'bg-success':'bg-secondary'}" style="font-size:.62rem">${r.ziva?'beží':'ukončená'}</span>
         <div class="text-muted" style="font-size:.64rem">${escHtml(r.mimo_mety?'mimo Mety':(r.status||'—'))}</div></td>
       <td class="text-end fw-bold">${adEur(r.spend)}</td>
-      <td class="text-end">${adNum(r.clicks)}</td>
+      <td class="text-end">${r.mimo_mety?adNum(r.clicks):r.all_clicks==null?'—':adNum(r.all_clicks)}</td>
+      <td class="text-end">${r.link_clicks==null?'—':adNum(r.link_clicks)}</td>
+      <td class="text-end">${r.landing_views==null?'—':adNum(r.landing_views)}</td>
       <td class="text-end">${r.cpc!=null?adEur(r.cpc):'—'}</td>
       <td class="text-end">${r.ctr!=null?r.ctr+' %':'—'}</td>
       <td class="text-end">${kar?adEur(kar.attributed_revenue):'<span class="text-muted">—</span>'}</td>
       <td class="text-end">${m.roas!=null?`<b style="color:${m.roas>=1?'#9fd894':'#e57373'}">${m.roas}×</b>`:'—'}</td>
       <td>${znak}<div class="text-muted text-truncate" style="font-size:.66rem;max-width:150px">${r.ma_utm===false?'bez utm · ':''}${kar?'karta: '+escHtml(kar.name):'bez karty'}</div></td>
-    </tr>` + (otv?`<tr><td colspan="9" style="background:#101010">${mkDetail(r)}</td></tr>`:'');
+    </tr>` + (otv?`<tr><td colspan="11" style="background:#101010">${mkDetail(r)}</td></tr>`:'');
   };
   h+=`<div class="table-responsive"><table class="table table-sm table-dark table-hover align-middle mb-0" style="font-size:.78rem;font-variant-numeric:tabular-nums;white-space:nowrap"><thead><tr>
-    ${th('name','Kampaň')}${th('ziva','Stav')}${th('spend','Minuté',1)}${th('clicks','Kliky',1)}${th('cpc','CPC',1)}${th('ctr','CTR',1)}${th('revenue','Tržby',1)}${th('roas','ROAS',1)}<th>Meranie</th></tr></thead><tbody>`;
+    ${th('name','Kampaň')}${th('ziva','Stav')}${th('spend','Minuté',1)}${th('clicks','Všetky kliky',1)}${th('link_clicks','Kliky na odkaz',1)}${th('landing_views','Načítania webu · Meta',1)}${th('cpc','CPC',1)}${th('ctr','CTR',1)}${th('revenue','Tržby',1)}${th('roas','ROAS',1)}<th>Meranie</th></tr></thead><tbody>`;
   if(mkFilter==='all'){
-    const nad=(t,n)=>`<tr><td colspan="9" class="fw-bold text-muted" style="font-size:.68rem;letter-spacing:.06em;background:#15181a">${t} (${n})</td></tr>`;
+    const nad=(t,n)=>`<tr><td colspan="11" class="fw-bold text-muted" style="font-size:.68rem;letter-spacing:.06em;background:#15181a">${t} (${n})</td></tr>`;
     const z=zorad(vybrane.filter(r=>r.ziva)), u=zorad(vybrane.filter(r=>!r.ziva));
     if(z.length) h+=nad('🟢 BEŽIA TERAZ',z.length)+z.map(riadok).join('');
     if(u.length) h+=nad('⏸️ UKONČENÉ',u.length)+u.map(riadok).join('');
