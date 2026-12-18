@@ -5283,7 +5283,7 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
         manage_token:'MG'+Math.random().toString(36).slice(2,12).toUpperCase() });
       await doplnZdrojUctu(u, attr).catch(()=>{});
       announceNewMember(u._id).catch(()=>{});
-      enqueueSequence(u._id,'welcome').then(()=>processEmailQueue()).catch(()=>{});
+      enqueueSequence(u._id,'welcome',undefined,{skipToday:!!req.idem && skuska && variant==='bez_karty'}).then(()=>processEmailQueue()).catch(()=>{});
     }
     // Starý kontakt bez hesla (import, staršia rezervácia) sa pri skúške stáva plným účtom
     if(skuska && !isNew && !u.password){
@@ -5320,7 +5320,7 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
     if(skuska){
       // Nový (alebo doteraz neprihlásiteľný) účet rovno prihlásime — ďalší krok je skúška
       if(isNew || heslo){ req.session.uid=u._id; req.session.sv=u.sess_ver||0; }
-      if(variant==='bez_karty'){ skuskaStav=await aktivujSkusku(u._id, null, null).catch(e=>({ok:false,error:e.message})); dalej='done'; }
+      if(variant==='bez_karty'){ skuskaStav=await aktivujSkusku(u._id, null, null, {combinedMail:!!req.idem}).catch(e=>({ok:false,error:e.message})); dalej='done'; }
       else dalej=(isNew||heslo)?'trial':'login';
       zapisKrok(req,'booking_ok',{stranka:'/prva-hodina', ...(req.idem?{meta:{skupina:'idemtancovat',city:cls.location,termin:bdate}}:{}), uid:u._id, variant}).catch(()=>{});
       if(isNew){
@@ -5358,13 +5358,28 @@ app.post('/api/first-class/book', rlPublic, async(req,res)=>{
     const dalsiKrok = variant==='bez_karty'
       ? '<p><b>Tvoj prvý týždeň zadarmo beží</b> — na hodinu príď len so športovým oblečením. Po týždni sa rozhodneš, či pokračuješ.</p>'
       : '<p><b>Ešte jeden krok:</b> aktivuj si prvý týždeň zadarmo v appke — karta sa len uloží, nič sa nestrhne a zrušíš kedykoľvek. Bez skúšky sa hodina platí na mieste.</p>';
-    if(skuska) sendMail(email, 'Tešíme sa na teba! 💃 Tvoja prvá hodina je rezervovaná',
+    const trialCalendar='<p>📅 <a href="'+APP_URL+'/cal/booking/'+booking._id+'.ics" style="color:#C9A84C;font-weight:bold">Pridať do kalendára</a></p>';
+    if(req.idem && skuska && variant==='bez_karty'){
+      const den=bdate.slice(8,10)+'. '+bdate.slice(5,7)+'.';
+      const platnost=skuskaStav?.ok && skuskaStav.ends_at
+        ? '<p>Do <b>'+fmtDenSk(skuskaStav.ends_at)+'</b> máš prvý týždeň zadarmo. Ďalšie hodiny vo svojom meste si rezervuješ v appke. Kartu nepotrebuješ a po skončení sa nič automaticky nestrhne.</p>'
+        : '<p>Miesto máš rezervované. Aktiváciu skúšobného týždňa sa nepodarilo potvrdiť. Odpíš nám na tento e-mail a preveríme ju.</p>';
+      sendMail(email,'Zumba® · '+cls.location+' · '+den+' o '+cls.time_start+' – rezervácia potvrdená',
+        emailTemplate('Vitaj vo Fusion Academy! 💃',
+          '<p>Ahoj, miesto na hodine máš isté. Tešíme sa na teba!</p>'
+          +'<p style="line-height:1.9"><b>'+cls.name+' · '+cls.location+'</b><br>'+DAYS_SK[cls.day_of_week]+' '+den+' · '+cls.time_start+'–'+cls.time_end+'<br>'+req.body.idem_trainer+' · '+(cls.address||'')+'</p>'
+          +trialCalendar
+          +'<p>Príď o 10 minút skôr. Stačia čisté tenisky, športové oblečenie, voda a malý uterák. Kroky ti ukážeme na mieste.</p>'
+          +platnost+'<p>V appke môžeš zmeniť alebo zrušiť rezerváciu. Tlačidlo ťa prihlási priamo, odkaz platí 14 dní. Tento e-mail si nechaj pre seba.</p>'
+          +(heslo?'<p>Na ďalšie prihlásenie použi svoj e-mail <b>'+email+'</b> a heslo <b>'+heslo+'</b>. Heslo si zmeň v nastaveniach.</p>':''),
+          'Otvoriť moje rezervácie',vstupUrl),{priority:2,template:'landing_confirm'}).catch(()=>{});
+    }else if(skuska) sendMail(email, 'Tešíme sa na teba! 💃 Tvoja prvá hodina je rezervovaná',
       emailTemplate('Máš to! 🎉',
       '<p>Ahoj '+String(name).split(' ')[0]+', tvoje miesto je rezervované:</p>'
       +'<p style="line-height:1.9">'+ (cls.emoji||'💃') +' <b>'+cls.name+'</b><br>📍 '+cls.location+' — '+(cls.address||'')+'<br>📅 '+DAYS_SK[cls.day_of_week]+' '+bdate.slice(8,10)+'. '+bdate.slice(5,7)+'.<br>⏰ '+cls.time_start+'–'+(cls.time_end||'')+'</p>'
       +dalsiKrok+hesloText
       +'<p>Priniesť si stačí: 💧 vodu · 👟 tenisky · 🧣 malý uterák · 👕 športové oblečenie. Nemusíš vedieť tancovať — trénerka ťa prevedie hodinou.</p>'
-      +'<p>📅 <a href="'+APP_URL+'/cal/booking/'+booking._id+'.ics" style="color:#C9A84C;font-weight:bold">Pridať do kalendára</a></p>',
+      +trialCalendar,
       variant==='bez_karty' ? '📍 Moje rezervácie' : '🎁 Aktivovať prvý týždeň zadarmo', vstupUrl), {priority:2, template:'landing_confirm'}).catch(()=>{});
     else sendMail(email, 'Tešíme sa na teba! 💃 Prvá hodina zdarma je rezervovaná',
       emailTemplate('Máš to! 🎉',
@@ -7811,6 +7826,8 @@ function klientIp(req){
 }
 // Či Meta udalosti naozaj prijíma — do 16. 9. to nebolo vidieť nikde (chyby len v stratových logoch).
 async function zapisCapiStav(udalost, ok, detail){
+  // Viac odpovedí Meta pri jednej rezervácii mení ten istý dokument.
+  return withBookingLock('settings:meta_capi_stav',async()=>{
   try{
     const s=await q.one(db.settings,{key:'meta_capi_stav'});
     const v=(s && s.value) || {udalosti:{}};
@@ -7821,7 +7838,8 @@ async function zapisCapiStav(udalost, ok, detail){
     v.udalosti[udalost]=u;
     if(s) await q.update(db.settings,{_id:s._id},{$set:{value:v}});
     else await q.insert(db.settings,{key:'meta_capi_stav', value:v});
-  }catch(e){}
+  }catch(e){console.error('Meta CAPI – zápis štatistiky zlyhal',udalost);}
+  });
 }
 async function metaCapi(eventName, {email, value, currency='EUR', fbclid, fbp, event_id, source_url, external_id, ip, ua, click_at}={}){
  if(email){try{if(idemDisabled(await q.one(db.users,{email:String(email).trim().toLowerCase()})))return;}catch{return;}}
@@ -14329,7 +14347,7 @@ async function skuskaInfo(u){
 }
 function fmtDenSk(iso){ const d=new Date(iso); return d.getUTCDate()+'. '+(d.getUTCMonth()+1)+'.'; }
 // Po úspešnom Checkoute so skúškou: členstvo Bronze na 7 dní, odber na zázname, oznam + mail.
-async function aktivujSkusku(userId, subId, s){
+async function aktivujSkusku(userId, subId, s, {combinedMail=false}={}){
   const u = await q.one(db.users,{_id:userId}); if(!u) return {ok:false, error:'Používateľ nenájdený'};
   const plan = MEMBERSHIP_PLANS[SKUSKA.plan];
   // Akcia Zima v kruhu najbližších: počas nej nie je zadarmo týždeň, ale celý zvyšok
@@ -14356,7 +14374,7 @@ async function aktivujSkusku(userId, subId, s){
       ? 'Potom pokračuje Bronze za '+plan.price.toFixed(2).replace('.',',')+' € mesačne automaticky. Zrušiť môžeš kedykoľvek: Nástenka → Členstvo → Automatický odber.'
       : (kampan ? 'Nič neplatíš a kartu od teba nepýtame. Keď ti to sadne, členstvo Bronze za ' : 'Po týždni sa nič nestrhne — ak ti to sadne, členstvo Bronze za ')+plan.price.toFixed(2).replace('.',',')+' € mesačne si zapneš sama na nástenke.'),
     read:false, created_at:nowISO()}).catch(()=>{});
-  if(u.email && !/@test-fa-qa\.local$/i.test(u.email)) sendMail(u.email, '🎉 '+tyzden+' beží — do '+fmtDenSk(konci),
+  if(!combinedMail && u.email && !/@test-fa-qa\.local$/i.test(u.email)) sendMail(u.email, '🎉 '+tyzden+' beží — do '+fmtDenSk(konci),
     emailTemplate(nova ? 'Vitaj, tancujeme! 💃' : 'Vitaj späť, tancujeme! 💃',
       `<p>Ahoj <b>${u.name}</b>,</p><p>${kampan?'<b>zumba zadarmo</b> ti beží':'tvoj <b>skúšobný týždeň</b> je zapnutý'}. Do <b>${fmtDenSk(konci)}</b> môžeš prísť na ktorúkoľvek hodinu vo svojom meste — stačí si ju rezervovať v appke.</p>
        ${skarta
@@ -28845,10 +28863,11 @@ app.get('/event/:slug/hotovo', (req,res)=>res.sendFile(path.join(__dirname,'publ
 app.get('/t/:code',            (req,res)=>res.sendFile(path.join(__dirname,'public','ticket.html')));
 
 // Enqueue all steps of a sequence for a user, starting from today + step.day
-async function enqueueSequence(userId, sequenceName, anchorDate){
+async function enqueueSequence(userId, sequenceName, anchorDate, {skipToday=false}={}){
   const anchor = anchorDate ? new Date(anchorDate) : new Date();
   const steps = await q.find(db.email_steps, {sequence: sequenceName, active: true});
   for(const step of steps){
+    if(skipToday && Number(step.day)===0)continue;
     const sendDate = new Date(anchor.getTime() + step.day * 86400000);
     const scheduled_for = sendDate.toISOString().slice(0,10);
     // Don't duplicate: čakajúci ANI nedávno odoslaný ten istý krok (do 90 dní).
