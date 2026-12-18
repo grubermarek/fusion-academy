@@ -26464,7 +26464,8 @@ function vysledky(db,plans){
  const now=Date.parse(db._at),day=864e5;
  if(!Number.isFinite(now))throw Error('Chýba dátum údajov');
  const sites=['idem','fusion'],venues=Array.from(new Set(plans.map(p=>p.city)));
- const belongs=b=>b.web_version===2&&sites.includes(b.web_site);
+ const belongs=b=>b.web_version===2&&sites.includes(b.web_site)
+   && !(b.web_site==='idem' && b.web_code==='qa-idem-detva-181226' && b.web_id==='90181226001');
  const bookings=db.bookings.filter(b=>belongs(b)&&/^Zumba®?$/i.test(b.class_name)).sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at));
  const events=db.funnel_events.filter(belongs),ads=db.ad_stats.filter(a=>a.platform==='meta');
  const leads=db.rentals.filter(r=>r._type==='web_lead'&&!r.spam&&belongs(r));
