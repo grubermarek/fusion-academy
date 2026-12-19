@@ -5676,9 +5676,104 @@ app.post('/api/admin/qa/run-next-booking-nudge', adminAuth, async(req,res)=>{
   catch(e){ res.status(500).json({error:e.message}); }
 });
 
+// Trial booking reminder. The trial start identifies one cycle, including on an older account.
+function trialMailAllowed(u){
+  return !u.do_not_contact && !u.offers_optout && !u.unsubscribed && !u.email_optout
+    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email||'')
+    && !/test|@guest\.|\.local$|\.invalid$|@example\./i.test(u.email+' '+(u.name||''));
+}
+async function trialBookingState(u){
+  if(!u?.trial_started_at || !u.trial_ends_at || u.trial_converted_at || u.active===false ||
+     u.is_admin || u.is_child || u.is_trainer || ['trainer','admin','manager','partner'].includes(u.user_type) ||
+     vencekMimoKonverzie(u) || +u.visit_count>0) return null;
+  let since=Date.parse(u.trial_started_at);
+  const now=today();
+  if(!(since<=Date.now()) || !(denSK(u.trial_ends_at)>=now))return null;
+  const m=await q.one(db.memberships,{user_id:u._id,trial:true,status:'active',_type:{$exists:false}});
+  if(!m || !m.expires_at || !(denSK(m.expires_at)>=now))return null;
+  const deadlines=[u.trial_ends_at,m.expires_at].map(v=>String(v)).sort();
+  const exact=deadlines.filter(v=>v.includes('T')).sort((a,b)=>Date.parse(a)-Date.parse(b))[0];
+  if(exact&&!(Date.parse(exact)>Date.now()))return null;
+  const bookings=await q.find(db.bookings,{user_id:u._id});
+  for(const b of bookings){
+    if(String(b.status).startsWith('cancelled')){
+      const at=Date.parse(b.cancelled_at);
+      if(Number.isFinite(at))since=Math.max(since,at);
+      continue;
+    }
+    if(b.attendance_status==='attended'||b.status==='attended')return null;
+    if(b.status!=='no_show' && b.attendance_status!=='no_show' && (!b.booking_date || b.booking_date>=now))return null;
+  }
+  return {since,exact,end:deadlines.map(v=>v.includes('T')?denSK(v):v).sort()[0]};
+}
+async function trialClassItems(u,state){
+  const items=[],now=today(),minute=bratislavaMin(nowISO()).min;
+  for(const c of await q.find(db.classes,{active:true})){
+    if(mimoLandingu(c)||!/^Zumba®?$/i.test(c.name)||!c.location||!/^\d\d:\d\d$/.test(c.time_start))continue;
+    const date=c.only_date||displayNextDateForDay(c.day_of_week);
+    const [h,m]=c.time_start.split(':').map(Number);
+    if(!date||date<now||date>state.end||(date===now&&h*60+m<=minute)||!classRunsOn(c,date))continue;
+    if(state.exact&&date===denSK(state.exact)&&h*60+m>=bratislavaMin(state.exact).min)continue;
+    if(!clenstvoKryjeVMeste(await lenVstupPravidlo(c),u._id,date))continue;
+    if(await q.one(db.class_cancellations,{class_id:c._id,date}))continue;
+    const booked=await q.count(db.bookings,{class_id:c._id,booking_date:date,status:{$ne:'cancelled'}});
+    if(!(booked<c.capacity))continue;
+    items.push({class_id:c._id,name:c.name,city:c.location,date,time_start:c.time_start,day_name:DAYS_SK[dowZDatumu(date)]});
+  }
+  const rank=i=>Number(i.city.toLowerCase()!==String(u.city||'').toLowerCase());
+  return items.sort((a,b)=>rank(a)-rank(b)||(a.date+a.time_start).localeCompare(b.date+b.time_start));
+}
+async function trialBookingTick(){
+  if(!MAIL_ENABLED && process.env.MAIL_CAPTURE!=='1')return 0;
+  const candidates=await q.find(db.users,{trial_started_at:{$exists:true},trial_ends_at:{$gte:new Date(Date.now()-86400000).toISOString().slice(0,10)}});
+  let sent=0;
+  for(const u of candidates){
+    if(sent>=20)break;
+    const start=u.trial_started_at;
+    if(!trialMailAllowed(u)||u.trial_booking_cycle===start||Date.now()-Date.parse(start)<10800000)continue;
+    const state=await trialBookingState(u);
+    if(!state||Date.now()-state.since<10800000)continue;
+    if(!await mailBudgetOk(5))break;
+    const items=await trialClassItems(u,state);
+    const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const slots=items.slice(0,3).map(i=>'<li>'+esc(i.city)+' · '+esc(i.day_name)+' '+fmtDenSk(i.date)+' o '+i.time_start+'</li>').join('');
+    const body='<p>Skúšobný týždeň máš do <b>'+fmtDenSk(state.end)+'</b>.</p>'+
+      (slots?'<p>Vyber si mesto a čas. Ťukni na <b>Vybrať</b> a potom na <b>Rezervovať</b>. Keď uvidíš potvrdenie, miesto je tvoje.</p><ul>'+slots+'</ul><p>Voľné miesta sa môžu zmeniť.</p>':
+      '<p>Teraz nevidíme voľný termín Zumby počas tvojej skúšky. Pozri si rozvrh alebo nám zavolaj, pomôžeme ti nájsť riešenie.</p>')+
+      '<p>Ak sa treba prihlásiť, použi svoj pôvodný účet. S výberom ti pomôžeme na <a href="tel:+421904315151">0904 315 151</a>.</p>';
+    const html=emailTemplate('Kedy si prídeš zatancovať?',body,slots?'Vybrať hodinu':'Pozrieť rozvrh',
+      APP_URL+'/client-dashboard?vyber=hodina'+(slots?'#firstClassHero':'#bookSection'));
+    // Atomic claim before delivery. Re-read bookings and consent after building the list.
+    const key={_id:u._id,trial_started_at:start};
+    if(!await q.update(db.users,{...key,trial_booking_cycle:{$ne:start}},{$set:{trial_booking_cycle:start}}))continue;
+    let attempted=false;
+    try{
+      const latest=await q.one(db.users,key);
+      const check=await trialBookingState(latest);
+      if(!check||check.since!==state.since||check.end!==state.end||!trialMailAllowed(latest))continue;
+      attempted=true;
+      const ok=await sendMail(latest.email,'Vyber si prvú hodinu Zumby',html,{priority:5,template:'trial_booking_nudge'});
+      if(ok||process.env.MAIL_CAPTURE==='1'){
+        sent++;
+        await q.update(db.users,key,{$set:{trial_booking_sent_at:nowISO()}});
+      }else{
+        // A provider timeout can occur after acceptance. Never repeat an uncertain delivery.
+        await q.update(db.users,key,{$set:{trial_booking_unconfirmed_at:nowISO()}});
+      }
+    }finally{
+      if(!attempted)await q.update(db.users,{...key,trial_booking_cycle:start},{$unset:{trial_booking_cycle:true}});
+    }
+  }
+  return sent;
+}
+setInterval(()=>trialBookingTick().catch(e=>console.error('trial booking reminder:',e.message)),5*60*1000);
+
+
 app.get('/api/first-class/suggestions', auth, async(req,res)=>{
   try{
     const u=await q.one(db.users,{_id:req.session.uid});
+    const trial=await trialBookingState(u);
+    if(trial)return res.json({ok:true,eligible:true,trial:true,end:trial.end,items:await trialClassItems(u,trial)});
     const eligible=await firstBookingEligible(u);
     if(!eligible) return res.json({ok:true, eligible:false, items:[]});
     res.json({ok:true, eligible:true, items:await firstClassSuggestions(u,6)});

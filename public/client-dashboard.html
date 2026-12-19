@@ -402,6 +402,7 @@
   </style>
   <section id="faStart" aria-label="Moje hodiny">
     <div id="faNotice" role="status" hidden></div>
+  <div id="firstClassHero" style="display:none;margin-bottom:16px"></div>
     <div id="bookingHero" style="display:none;margin-bottom:16px"></div>
     <div class="fastrow"><button type="button" onclick="showMyQR()"><i class="bi bi-qr-code"></i>QR vstup</button>
     <a href="#bookingsList"><i class="bi bi-calendar-check"></i>Rezervácie</a>
@@ -512,7 +513,7 @@
   <div id="fbCard" style="display:none;margin-bottom:16px"></div>
 
   <div id="stateStrip" style="display:none;margin-bottom:16px"></div>
-  <div id="firstClassHero" style="display:none;margin-bottom:16px"></div>
+
   <div id="nextClassCard" style="display:none;margin-bottom:16px"></div>
   <div id="onlineBanner" style="display:none;margin-bottom:16px"></div>
 
@@ -1671,6 +1672,7 @@ async function cancelBooking(id,name){
 let bookingRevision=0;
 async function loadMyBookings(){
   const rev=++bookingRevision;
+  document.getElementById('firstClassHero').style.display='none';
   const rows=await api('/api/my-bookings').catch(()=>null);
   if(rev!==bookingRevision)return;
   const box=document.getElementById('faNotice');
@@ -1690,7 +1692,7 @@ async function loadMyBookings(){
     box.hidden=false;
     box.innerHTML='<b>Štúdio zrušilo termín</b>'+off.reverse().map(b=>'<div>'+escHtml(b.child_name||b.user_name||'')+' · '+escHtml(b.class_name)+' · '+escHtml(b.class_location)+' · '+skFullDate(b.booking_date)+' '+escHtml(b.class_time_start)+'</div>').join('')+'<a href="#bookSection">Vybrať náhradný termín</a><a href="/historia">Skontrolovať vstup</a><a href="/support">Pomoc</a>';
   }
-  if(_me)loadBookingHero(_me,rows,rev);
+  if(_me){loadFirstClassHero(_me,rev);loadBookingHero(_me,rows,rev);}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&_me){loadMyBookings();loadFamily()}});
 window.addEventListener('pageshow',e=>{if(e.persisted&&_me)loadMyBookings()});
@@ -2384,7 +2386,9 @@ async function posVyber(classId, plan){
   else if(d?.stale){ showToast('Rozvrh sa medzičasom zmenil — obnovili sme zoznam, skús to znova 🙏','error'); loadClasses(); }
   else showToast('Chyba: '+(d?.error||'?'),'error');
 }
-function openBookModal(classId, className, dateStr, type){
+let trialDate=null;
+function openBookModal(classId, className, dateStr, type, date=null){
+  trialDate=type==='trial'?date:null;
   _bookClassId=classId; className0=className||'';
   _bookIsFitDay=(type==='fitday');
   document.getElementById('bookModalTitle').textContent=_bookIsFitDay?'Prihlásiť sa na FitDay':'Potvrdiť rezerváciu';
@@ -2401,12 +2405,13 @@ function closeBookModal(){document.getElementById('bookModal').classList.remove(
 
 async function confirmBooking(){
   if(!_bookClassId) return;
-  const cid=_bookClassId; // closeBookModal() ho nuluje — pay-on-site vetva potrebuje kópiu
+  const cid=_bookClassId,selectedDate=trialDate; // closeBookModal() ho nuluje — pay-on-site vetva potrebuje kópiu
   const btn=document.getElementById('bookModalConfirm');
   btn.disabled=true;btn.textContent='Spracováva sa...';
-  const d=await api('/api/bookings',{method:'POST',body:{class_id:cid}});
+  const d=await api('/api/bookings',{method:'POST',body:{class_id:cid,...(selectedDate?{booking_date:selectedDate}:{})}}).catch(()=>null);
   btn.disabled=false;
   closeBookModal();
+  if(selectedDate&&!d?.ok&&!d?.booking_id&&!d?.id){loadMyBookings();showToast(d?.error||'Rezerváciu sa nepodarilo overiť. Skontroluj Moje rezervácie.','error');return;}
   if(d?.ok||d?.booking_id||d?.id){
     // Úspech: pop-up „vezmi kamošku" (súkromná hodina s Marekom); FitDay má vlastný toast
     if(_bookIsFitDay) showToast('🎉 Prihlásený/á na FitDay!','success');
@@ -2455,10 +2460,50 @@ async function saveFixedName(){
 }
 
 /* ── FUNNEL-001: hero „Vyber si prvú hodinu" pre ženu bez rezervácie ──────── */
-async function loadFirstClassHero(me){
+function showTrialChoices(host,d){
+  const card=document.createElement('section');
+  card.style.cssText='padding:16px;border:1px solid #b99847;border-radius:16px;background:var(--card,#241f26);color:var(--text,#fff);line-height:1.45';
+  card.innerHTML='<strong style="font-size:1.16rem">Vyber si prvú hodinu Zumby</strong><p style="margin:6px 0 12px">Skúšobný týždeň máš do '+escHtml(skFullDate(d.end))+'. '+
+    (d.items.length?'Ťukni na <b>Vybrať</b> pri termíne a potom na <b>Rezervovať</b>.':'Teraz nevidíme voľnú Zumbu počas tvojej skúšky. Pomôžeme ti nájsť termín.')+'</p>';
+  const list=document.createElement('div');
+  card.append(list);
+  function draw(city){
+    list.replaceChildren();
+    for(const i of d.items.filter(i=>!city||i.city===city)){
+      const row=document.createElement('div');
+      row.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;border-top:1px solid #99834f70';
+      const text=document.createElement('div');
+      text.style.cssText='flex:1 1 130px;overflow-wrap:anywhere';
+      text.innerHTML='<b>'+escHtml(i.city)+'</b><br>'+escHtml(skFullDate(i.date))+' o '+escHtml(i.time_start);
+      const btn=document.createElement('button');
+      btn.type='button';btn.textContent='Vybrať';
+      btn.style.cssText='background:#ffdf93;color:#241829;border:0;border-radius:12px;padding:12px 16px;min-height:46px;font:inherit;font-weight:bold';
+      btn.setAttribute('aria-label','Vybrať '+i.city+' '+skFullDate(i.date)+' '+i.time_start);
+      btn.onclick=()=>openBookModal(i.class_id,i.name+' · '+i.city,skFullDate(i.date)+' o '+i.time_start,'trial',i.date);
+      row.append(text,btn);list.append(row);
+    }
+  }
+  const towns=[...new Set(d.items.map(i=>i.city))];
+  if(towns.length>1){
+    const select=document.createElement('select');
+    select.setAttribute('aria-label','Mesto hodiny');
+    select.style.cssText='width:100%;min-height:46px;font:inherit;padding:8px;border-radius:10px;background:#fff;color:#231628';
+    for(const city of towns)select.add(new Option(city,city));
+    select.onchange=()=>draw(select.value);card.insertBefore(select,list);
+  }
+  draw(towns[0]);
+  const help=document.createElement('div');
+  help.innerHTML='<a href="#bookSection" style="color:inherit;text-decoration:underline">Celý rozvrh</a> · <a href="tel:+421904315151" style="color:inherit;text-decoration:underline">Zavolať o pomoc</a>';
+  card.append(help); host.replaceChildren(card);host.style.display='block';
+}
+
+
+async function loadFirstClassHero(me,rev){
   const host=document.getElementById('firstClassHero'); if(!host) return;
   if(me.is_admin || me.is_child) return;
   const d=await api('/api/first-class/suggestions').catch(()=>null);
+  if(rev!==bookingRevision)return;
+  if(d?.ok&&d.trial)return showTrialChoices(host,d);
   if(!d || !d.ok || !d.eligible || !d.items.length){ host.style.display='none'; return; }
   const fmtD=s=>s.slice(8,10)+'. '+s.slice(5,7)+'.';
   host.innerHTML='<div style="background:linear-gradient(135deg,rgba(201,168,76,.16),rgba(201,168,76,.05));border:1px solid rgba(201,168,76,.55);border-radius:16px;padding:18px">'
@@ -2742,7 +2787,7 @@ async function init(){
   renderMembership(me);
   document.getElementById('mcCancelSub').style.display='none'; // vypnutie odberu je teraz v riadku Automatický odber
   renderAccessBar(me);
-  loadFirstClassHero(me);
+
   loadNextClassCard(me);
   loadPuzzleCard(me);
   _me=me; loadMyBookings();
